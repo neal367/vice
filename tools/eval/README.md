@@ -270,8 +270,9 @@ chroma **46.746 dB**, ΔE2000 **2.532** over 48 cases (24 images × 2×,4×). Th
 same baseline also carries 3× (**27.505 dB**, ringing **0.099**) and 8×
 (**23.528 dB**, ringing **1.495**, SSIM **0.558**), gated by
 `bun run bench:photos:8x`. The 8× gap is predictive-prior-limited: scale-specific
-detail strength, flat shrink, expansion, guard cap, eta2 and extra stage-8
-iterations were all neutral or worse on Kodak.
+detail strength, flat shrink, expansion, guard cap, eta2, extra stage-8
+iterations, kernel footprints and inside-block frequency/subblock attenuation
+were all neutral or worse on Kodak.
 null-space detail calibration plus tight local-range guard account for the
 remaining gain over the loop and lower ringing; blur sensitivity is neutral
 (+0.01 dB mean, worst case within 0.02 dB). The previous table's `kodim04` and
@@ -374,8 +375,8 @@ Current: **+0.865 dB** at σ=0.45 LR px / 16 passes on 24 Kodak images;
 sigma ±0.15 sensitivity **+0.557 / +0.581 dB**, worst image **+0.527 dB**, at
 ~5× the default cost. 16 passes match 24 passes' oracle gain within 0.002 dB
 while cutting cost from ~7.5× and improving balance across sigma error.
-At 4× (`SCALE=4 NIMG=6`): +0.338 dB oracle gain, sigma ±0.15 +0.248/+0.116 dB,
-worst +0.172 dB, ~10.2× cost — positive on both sides but sensitivity is
+At 4× (`SCALE=4 NIMG=6`): +0.364 dB oracle gain, sigma ±0.15 +0.254/+0.180 dB,
+worst +0.209 dB, ~6.5× cost — positive on both sides but sensitivity is
 weaker; the script applies the stricter half-oracle gate at 2× and a
 positive/no-regression bar at other scales. At 8× (2-image probe, `SCALE=8`):
 +0.057 dB oracle, sigma ±0.15 +0.074/−0.085 dB — fails the scale gate; PSF is

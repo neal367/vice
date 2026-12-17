@@ -45,9 +45,10 @@ namespace vice {
 // This is deterministic, training-free, and local (3×3 LR support plus the
 // descriptor's 3×3 window), so tiled and whole-image runs stay bit-exact with
 // the studio's halo. Scale-specific strength, flat-block shrink, expansion,
-// guard-range cap, eta2 and extra stage-8 iteration sweeps at 4×/8× were all
-// neutral or worse on Kodak (baseline 24.988 PSNR / 0.889 ring); the 8× gap is
-// predictive-prior-limited, not a knob.
+// guard-range cap, eta2, extra stage-8 iteration, kernel footprints (Lanczos4/
+// Kaiser init, Lanczos2/4 backprojection) and inside-block frequency/subblock
+// attenuation all measured neutral or worse at 4×/8× (baseline 24.988 PSNR /
+// 0.889 ring); the 8× gap is predictive-prior-limited, not a knob.
 void calibrate_detail(std::vector<double>& x, const std::vector<double>& lr,
                       int lw, int lh, int s, bool preserve_sublevel = false);
 // Same prior reusing the descriptors already computed for the regularization

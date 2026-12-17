@@ -55,8 +55,8 @@ node tools/eval/bench-photos.mjs --scales 2,4 --baselines
 The same refreshed baseline includes 3× (`27.51 dB`, ringing `0.099`) and
 **8×** (`23.53 dB`, ringing `1.495 levels/px`); `bun run bench:photos:8x` gates
 it. The 8× gap is the next quality frontier, not a tunable knob: scale-specific
-detail strength/guard/expansion, η₂ and extra pass sweeps were neutral or
-worse.
+detail strength/guard/expansion, η₂, extra passes, kernel footprints and
+inside-block frequency damping were neutral or worse.
 
 The gain over the best fixed kernel is **+0.30 dB at 2× and +0.25 dB at 4×**.
 That is the honest state of the current detail prior: the IBP loop adds ~0.2 dB
@@ -153,8 +153,8 @@ Lanczos-3 init
   still +0.56/+0.58 dB and every image improving by ≥0.52 dB. It costs ~5×
   more time, is capped at ≤512 px in the studio, and is never auto-armed. Sums
   are explicitly waived. 16 passes match 24's oracle gain within 0.002 dB while
-  cutting cost from ~7.5×; at 4× the gain is smaller (+0.34 dB, sigma ±0.15
-  +0.25/+0.12 dB) and still positive on both sides. At 8× it collapses
+  cutting cost from ~7.5×; at 4× the gain is smaller (+0.36 dB, sigma ±0.15
+  +0.25/+0.18 dB) and still positive on both sides. At 8× it collapses
   (+0.06 dB on a 2-image probe; over-declared σ goes −0.09 dB), so the studio
   keeps PSF restricted to 2×–4×.
 - **Burst fusion.** Multi-frame sub-pixel registration with confidence gating,

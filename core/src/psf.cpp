@@ -20,7 +20,7 @@ namespace {
 thread_local double g_psf_residual = -1.0;
 
 // Largest declared lens softness accepted, in LR pixels. The gate uses 0.45;
-// anything past a few pixels is not lens blur. The cap also bounds blur_hr's
+// anything past a few pixels is not lens blur. The cap also bounds the blur
 // kernel radius (ceil(3*sigma)), which is linear in memory and time: without it
 // a single call with a huge sigma allocates a multi-megabyte kernel and loops
 // for minutes — a public ABI must not let one caller wedge a worker.
@@ -38,27 +38,42 @@ bool dims_fit_int(int w, int h, int scale) {
   return lw * lh <= INT_MAX && lw * lh * s * s <= INT_MAX;
 }
 
-void blur_hr(const std::vector<double>& in, int w, int h, double sigma,
-             std::vector<double>& out) {
-  if (sigma <= 1e-6) { out = in; return; }
-  const int r = static_cast<int>(std::ceil(sigma * 3.0));
-  const size_t n = static_cast<size_t>(2 * r + 1);
-  std::vector<double> k(n);
+// Reusable separable Gaussian plan: kernel and horizontal scratch are built once
+// per reconstruct call instead of per iteration (PSF runs 16 passes).
+struct BlurPlan {
+  int r = -1;
+  std::vector<double> k;
+  std::vector<double> tmp;
+};
+
+BlurPlan make_blur_plan(double sigma) {
+  BlurPlan p;
+  if (sigma <= 1e-6) return p;
+  p.r = static_cast<int>(std::ceil(sigma * 3.0));
+  const size_t n = static_cast<size_t>(2 * p.r + 1);
+  p.k.resize(n);
   double sum = 0.0;
-  for (int i = -r; i <= r; i++) {
-    k[static_cast<size_t>(i + r)] = std::exp(-static_cast<double>(i * i) / (2 * sigma * sigma));
-    sum += k[static_cast<size_t>(i + r)];
+  for (int i = -p.r; i <= p.r; i++) {
+    p.k[static_cast<size_t>(i + p.r)] = std::exp(-static_cast<double>(i * i) / (2 * sigma * sigma));
+    sum += p.k[static_cast<size_t>(i + p.r)];
   }
-  for (double& v : k) v /= sum;
-  std::vector<double> tmp(in.size());
+  for (double& v : p.k) v /= sum;
+  return p;
+}
+
+void blur_hr(BlurPlan& p, const std::vector<double>& in, int w, int h,
+             std::vector<double>& out) {
+  if (p.r < 0) { out = in; return; }
+  const int r = p.r;
+  if (p.tmp.size() != in.size()) p.tmp.resize(in.size());
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
       double acc = 0.0;
       for (int t = -r; t <= r; t++) {
         const int xx = std::min(w - 1, std::max(0, x + t));
-        acc += in[static_cast<size_t>(y) * w + xx] * k[static_cast<size_t>(t + r)];
+        acc += in[static_cast<size_t>(y) * w + xx] * p.k[static_cast<size_t>(t + r)];
       }
-      tmp[static_cast<size_t>(y) * w + x] = acc;
+      p.tmp[static_cast<size_t>(y) * w + x] = acc;
     }
   out.resize(in.size());
   for (int y = 0; y < h; y++)
@@ -66,7 +81,7 @@ void blur_hr(const std::vector<double>& in, int w, int h, double sigma,
       double acc = 0.0;
       for (int t = -r; t <= r; t++) {
         const int yy = std::min(h - 1, std::max(0, y + t));
-        acc += tmp[static_cast<size_t>(yy) * w + x] * k[static_cast<size_t>(t + r)];
+        acc += p.tmp[static_cast<size_t>(yy) * w + x] * p.k[static_cast<size_t>(t + r)];
       }
       out[static_cast<size_t>(y) * w + x] = acc;
     }
@@ -91,9 +106,11 @@ double reconstruct_psf_channel(const std::vector<double>& lr, int lw, int lh, in
   RegScratch scratch;
 
   std::vector<double> blurred, down, rlr, rblur(static_cast<size_t>(lw) * lh), corr, corrected, reg;
+  BlurPlan hr_blur = make_blur_plan(sigma_hr);
+  BlurPlan lr_blur = make_blur_plan(sigma_lr);
   double res = 0.0;
   for (int t = 0; t < iters; t++) {
-    blur_hr(x, hw, hh, sigma_hr, blurred);
+    blur_hr(hr_blur, x, hw, hh, blurred);
     box_downsample_into(blurred, hw, hh, s, down);
     double se = 0.0;
     for (size_t i = 0; i < down.size(); i++) {
@@ -104,7 +121,7 @@ double reconstruct_psf_channel(const std::vector<double>& lr, int lw, int lh, in
     rlr.resize(down.size());
     for (size_t i = 0; i < down.size(); i++) rlr[i] = lr[i] - down[i];
     // LR-scale adjoint: blur at the LR pixel spacing before upsampling.
-    blur_hr(rlr, lw, lh, sigma_lr, rblur);
+    blur_hr(lr_blur, rlr, lw, lh, rblur);
     upsample_apply(bilinear, rblur, corr, blurred);
     corrected.resize(hr_size);
     for (size_t i = 0; i < hr_size; i++) corrected[i] = x[i] + corr[i];
