@@ -1,42 +1,42 @@
 {
   "exact-2x-rgb": {
     "rc": 0,
-    "hash": "15ec1f44ad79e600db007057f44a0c86",
+    "hash": "4929c62776bfbeea63e591b6b0247f1d",
     "residual": 0
   },
   "exact-3x-gray": {
     "rc": 0,
-    "hash": "9744169d9867261d32fcf9149d9133d9",
+    "hash": "e93e76fdfd27fb1cb070d7d2f16f3e4b",
     "residual": 0
   },
   "exact-4x-rgba": {
     "rc": 0,
-    "hash": "9495b723281e590d51d33a5f5681f343",
+    "hash": "e52900a53de3cb067706d01bae2d445f",
     "residual": 0
   },
   "progressive-8x-rgb": {
     "rc": 0,
-    "hash": "a6fac66fff0e459baee367bc9ec43349",
+    "hash": "2be4ee44f3f2b1e038fe7d274626689b",
     "residual": 0
   },
   "ranged-2x-tile": {
     "rc": 0,
-    "hash": "5ebc650f7a2d7d701d6bd0d2dc899ecf",
+    "hash": "9d4b3bc038894fbd0017ef0ff0f1bff7",
     "residual": 0
   },
   "ranged-progressive-8x-tile": {
     "rc": 0,
-    "hash": "f4df2c0cfce7447049cbd0180dbda5ce",
+    "hash": "6a20cf768ebb08621a9e07213f626fd5",
     "residual": 0
   },
   "u16-2x-rgb": {
     "rc": 0,
-    "hash": "1e5f27c4be94312478a2ff4fb4657ea8",
+    "hash": "d599c4f5d970a43340a04d17b33c8df8",
     "residual": 0
   },
   "ranged-u16-3x-tile": {
     "rc": 0,
-    "hash": "fdad2bd3736df9bd650c638e68856d2e",
+    "hash": "e6a82d8050cdca9f53e0f27e42143fd4",
     "residual": 0
   },
   "noisy-2x": {

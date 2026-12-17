@@ -227,7 +227,8 @@ ChannelFit fit_channel(const std::vector<double>& lr, int w, int h, int scale,
     for (const auto& st : p.stages) fit.worst = std::max(fit.worst, st.residual_vs_y);
     fit.x = std::move(p.final);
   } else {
-    auto r = vice::reconstruct_ibp(lr, w, h, scale, VICE_ITERS, nullptr, clamp_lo_hi, &deblock);
+    auto r = vice::reconstruct_ibp(lr, w, h, scale, VICE_ITERS, nullptr, clamp_lo_hi, &deblock,
+                                   /*apply_detail=*/true);
     fit.worst = r.residuals.back();
     fit.x = std::move(r.x);
   }

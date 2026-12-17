@@ -68,7 +68,7 @@ void laplacian_into(const std::vector<double>& d, int w, int h, std::vector<doub
 // for it was pure memory (one plane, ~38MB at a 4x tile) and construction time.
 // regularization_step rejects eta1 != 0 when the map was skipped.
 RegMaps regularization_maps(const std::vector<double>& lr, int lw, int lh, int s,
-                            bool need_freq = true);
+                            bool need_freq = true, DescFields* desc_out = nullptr);
 
 // Scratch space for the eta1 (R_freq) path so the IBP inner loop can stay
 // allocation-free: buffers are grown once per reconstruct call and reused

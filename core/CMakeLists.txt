@@ -22,6 +22,7 @@ add_library(vice STATIC
   src/forward.cpp
   src/descriptors.cpp
   src/regularization.cpp
+  src/detail.cpp
   src/ibp.cpp
   src/noisy.cpp
   src/progressive.cpp

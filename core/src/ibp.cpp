@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
+#include "detail.h"
 #include "forward.h"
 #include "kernels.h"
 #include "regularization.h"
@@ -10,14 +11,14 @@ namespace vice {
 
 IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, int iters,
                           const std::vector<double>* x0, const double* clamp_lo_hi,
-                          const DeblockParams* deblock) {
+                          const DeblockParams* deblock, bool apply_detail) {
   IbpScratch scratch;
-  return reconstruct_ibp(lr, lw, lh, s, iters, x0, clamp_lo_hi, deblock, scratch);
+  return reconstruct_ibp(lr, lw, lh, s, iters, x0, clamp_lo_hi, deblock, scratch, apply_detail);
 }
 
 IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, int iters,
                           const std::vector<double>* x0, const double* clamp_lo_hi,
-                          const DeblockParams* deblock, IbpScratch& scratch) {
+                          const DeblockParams* deblock, IbpScratch& scratch, bool apply_detail) {
   if (lw <= 0 || lh <= 0 || s <= 0 || iters < 0 || lr.size() != (size_t)lw * lh)
     throw std::invalid_argument("bad dims");
   double lo = std::numeric_limits<double>::infinity();
@@ -38,13 +39,17 @@ IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, 
   IbpResult r;
   r.residuals.push_back(forward_residual(x, hw, hh, lr, lw, lh, s));
   if (iters == 0) {
+    if (apply_detail) calibrate_detail(x, lr, lw, lh, s);
     r.x = std::move(x);
     r.iters_used = 0;
     return r;
   }
   // Default objective includes R_edge-only regularization (matches the TS
   // reference default): penalize overshoot during reconstruction, keep range.
-  scratch.maps = regularization_maps(lr, lw, lh, s, REG_ETA1_DEFAULT != 0.0);
+  // The detail prior reuses the descriptors this call already computes.
+  DescFields desc;
+  scratch.maps = regularization_maps(lr, lw, lh, s, REG_ETA1_DEFAULT != 0.0,
+                                     apply_detail ? &desc : nullptr);
   // JPEG evidence is a property of the observation: analyze once. A null
   // deblock (or absent evidence) keeps every pass on the legacy path.
   scratch.has_deblock = false;
@@ -93,6 +98,7 @@ IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, 
     x.swap(corrected);
     r.residuals.push_back(forward_residual(x, hw, hh, lr, lw, lh, s));
   }
+  if (apply_detail) calibrate_detail_from_desc(x, lr, lw, lh, s, desc);
   r.x = std::move(x);
   r.iters_used = iters;
   return r;

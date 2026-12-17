@@ -145,12 +145,13 @@ numbers (24 images, 48 cases):
 
 | scale | engine | lanczos3 | bicubic | mitchell |
 |---|---|---|---|---|
-| 2× | 29.26 | 29.08 (−0.18) | 29.02 (−0.24) | 28.98 (−0.28) |
-| 4× | 25.49 | 25.29 (−0.20) | 25.31 (−0.18) | 25.30 (−0.19) |
+| 2× | 29.36 | 29.08 (−0.28) | 29.02 (−0.34) | 28.98 (−0.38) |
+| 4× | 25.55 | 25.29 (−0.26) | 25.31 (−0.24) | 25.30 (−0.25) |
 
-So the guarded loop buys **+0.18 dB at 2× and +0.20 dB at 4×** over the best
-fixed kernel here. The margin is real but small, and it is not where the
-product's value lives — the guarantees are. Treat these baselines as the
+So the engine buys **+0.28 dB at 2× and +0.26 dB at 4×** over the best fixed
+kernel here (the guarded loop contributes ~0.18/0.20 dB; the variance-calibrated
+detail prior adds the rest). The margin is real but small, and it is not where
+the product's value lives — the guarantees are. Treat these baselines as the
 control group for future hypotheses: anything that cannot beat bicubic +
 exact sums by a clear margin is not buying quality.
 
@@ -177,11 +178,11 @@ Current 2× numbers (24 Kodak):
 
 | LR | engine | lanczos3 |
 |---|---:|---:|
-| box | 29.26 | 29.08 (+0.18) |
-| bicubic | 29.27 | — |
-| Gaussian 0.6 + box | 26.55 | 26.54 (+0.01) |
+| box | 29.36 | 29.08 (+0.28) |
+| bicubic | 29.35 | — |
+| Gaussian 0.6 + box | 26.56 | 26.54 (+0.02) |
 
-The blur row is the honest test: the box advantage collapses to **+0.01 dB**.
+The blur row is the honest test: the box advantage collapses to **+0.02 dB**.
 A change that only moves the box row is optimizing the contract, not the photo
 model. The blur run is gated by `photo-baselines.blur06.json`; re-baseline it
 with `--degrade blur:0.6 --scales 2 --update` after an intentional change.
@@ -243,9 +244,11 @@ $d = "tools/eval/data/photos"; New-Item -ItemType Directory $d -Force | Out-Null
 1..24 | % { Invoke-WebRequest ("https://r0k.us/graphics/kodak/kodak/kodim{0:d2}.png" -f $_) -OutFile (Join-Path $d ("kodim{0:d2}.png" -f $_)) }
 ```
 
-Reference numbers on the shipped build: mean PSNR **27.377 dB**, edge
-**21.301 dB**, ringing **0.160 levels/px** over 48 cases (24 images × 2×,4×,
-~12 s).
+Reference numbers on the shipped build: mean PSNR **27.452 dB**, edge
+**21.456 dB**, ringing **0.165 levels/px** over 48 cases (24 images × 2×,4×,
+~12 s). The null-space detail calibration accounts for +0.076 dB of the PSNR
+(2× +0.096, 4× +0.055; all 48 box cases improved) and leaves blur sensitivity
+neutral (mean +0.010 dB on the blur:0.6 row, worst case −0.034 dB).
 
 ## 16-bit gate
 
@@ -258,7 +261,7 @@ i.e. 0.7 of an 8-bit level) is invisible after 8-bit rounding, then asserts
 exact 16-bit block sums, a forward residual under 1e-5, and at least +1 dB over
 the 8-bit path at 2× (the fine-structure claim; larger scales are gated on exact
 sums and residual). It runs scales 2, 3, 4 and 8 (the whole product surface).
-Current numbers at 2×: **63.34 dB** vs **55.38 dB** (+7.96); every scale keeps
+Current numbers at 2×: **61.65 dB** vs **55.19 dB** (+6.47); every scale keeps
 exact sums and a residual near 1e-14. It also checks the ABI version, so it
 fails loudly if the WASM and the JS layer drift apart.
 
@@ -270,9 +273,9 @@ bun tools/eval/check-noise.mjs
 
 Holds the claims of the opt-in noise path: the default entry still keeps exact
 block sums, enabling the mode with ε=0 changes clean input by <0.10 dB, ε≈σ/2
-gains >0.10 dB on σ=8 noisy input (currently +0.29), and the EXIF ISO reader
+gains >0.10 dB on σ=8 noisy input (currently +0.22), and the EXIF ISO reader
 (little- and big-endian) plus the ISO→ε mapping are sane. It also reports the
-deliberate downside — over-declaring ε on a clean image costs 0.19 dB — because
+deliberate downside — over-declaring ε on a clean image costs 0.29 dB — because
 that is the risk the UI has to communicate.
 
 ## Noise gate: two noise models
@@ -285,8 +288,8 @@ while the shot-noise gain was +0.04 dB.
 
 Measured sweep at 2× over 10 corpus images, gain vs the exact-sum path:
 the table below is the earlier sweep that established the trend; the gate itself
-now runs **24 images** at the σ 3→10.5 regime and reports **+0.221 dB at eps 4**
-(+0.191 at eps 2), plus **+0.285 dB** on uniform σ 8.
+now runs **24 images** at the σ 3→10.5 regime and reports **+0.153 dB at eps 4**
+(+0.123 at eps 2), plus **+0.218 dB** on uniform σ 8.
 
 | shot sigma (dark → highlight) | best eps | gain |
 |---|---|---|
@@ -334,8 +337,8 @@ sampling) instead of `y = Dx`. It is opt-in and waives exact sums because
 exact box projection would enforce the wrong constraint once `B ≠ I`. The
 gate generates blurred LR from Kodak truth, declares σ, and checks ≥+0.25 dB
 gain, ≥50% of the gain at σ±0.15, and no per-image regression >0.05 dB.
-Current: **+0.310 dB** at σ=0.45 LR px / 24 passes, sensitivity +0.481/−0.038,
-worst image +0.043 dB, at ~7.5× the default cost. σ cannot be inferred from
+Current: **+0.271 dB** at σ=0.45 LR px / 24 passes, sensitivity +0.443/−0.077,
+worst image +0.049 dB, at ~6.3× the default cost. σ cannot be inferred from
 the engine residual, so the UI must ask the user to declare it.
 
 ## ISO calibration (noise path)

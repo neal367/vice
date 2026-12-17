@@ -35,8 +35,9 @@ namespace {
 inline int clamp_coord(int i, int n) { return i < 0 ? 0 : i >= n ? n - 1 : i; }
 }
 
-RegMaps regularization_maps(const std::vector<double>& lr, int lw, int lh, int s, bool need_freq) {
-  DescFields f = compute_descriptors(lr, lw, lh);
+RegMaps regularization_maps(const std::vector<double>& lr, int lw, int lh, int s, bool need_freq,
+                            DescFields* desc_out) {
+  DescFields f = compute_descriptors(lr, lw, lh, desc_out != nullptr);
   RegMaps m;
   m.hw = lw * s;
   m.hh = lh * s;
@@ -97,6 +98,13 @@ RegMaps regularization_maps(const std::vector<double>& lr, int lw, int lh, int s
       m.loHR[out_i]  = f.lo[i00] * w00 + f.lo[i10] * w10 + f.lo[i01] * w01 + f.lo[i11] * w11;
       m.hiHR[out_i]  = f.hi[i00] * w00 + f.hi[i10] * w10 + f.hi[i01] * w01 + f.hi[i11] * w11;
     }
+  }
+  if (desc_out) {
+    if (!need_freq) {
+      f.alias.clear();
+      f.alias.shrink_to_fit();
+    }
+    *desc_out = std::move(f);
   }
   return m;
 }

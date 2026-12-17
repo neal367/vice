@@ -35,12 +35,13 @@ ProgressiveResult reconstruct_progressive(const std::vector<double>& y, int lw, 
   IbpScratch scratch;
   for (int s = 2;; s *= 2) {
     const int stage_iters = s == 2 ? VICE_STAGE_ITERS_2 : (s == 4 ? VICE_STAGE_ITERS_4 : VICE_STAGE_ITERS_8);
+    const bool final_stage = s == target_scale;
     IbpResult r;
     if (!have_prior) {
-      r = reconstruct_ibp(y, lw, lh, s, stage_iters, nullptr, clamp_lo_hi, deblock, scratch);
+      r = reconstruct_ibp(y, lw, lh, s, stage_iters, nullptr, clamp_lo_hi, deblock, scratch, final_stage);
     } else {
       auto init = upsample(prior, lw * (s / 2), lh * (s / 2), 2, kInitKernel);
-      r = reconstruct_ibp(y, lw, lh, s, stage_iters, &init, clamp_lo_hi, deblock, scratch);
+      r = reconstruct_ibp(y, lw, lh, s, stage_iters, &init, clamp_lo_hi, deblock, scratch, final_stage);
     }
     StageReport st;
     st.scale = s;

@@ -14,9 +14,11 @@ struct DescFields {
   std::vector<double> alias;  // hf * (1-coh) * min(1,var/1600)
   std::vector<double> lo;     // 3x3 min (overshoot reference)
   std::vector<double> hi;     // 3x3 max (overshoot reference)
+  std::vector<double> var;    // 3x3 variance; filled only when requested
 };
 
-DescFields compute_descriptors(const std::vector<double>& lr, int w, int h);
+DescFields compute_descriptors(const std::vector<double>& lr, int w, int h,
+                               bool need_var = false);
 
 
 // H10 artifact analysis (experimental): JPEG-style block grids show up as

@@ -10,7 +10,7 @@ namespace {
 int clamp_i(int i, int n) { return i < 0 ? 0 : i >= n ? n - 1 : i; }
 }  // namespace
 
-DescFields compute_descriptors(const std::vector<double>& d, int w, int h) {
+DescFields compute_descriptors(const std::vector<double>& d, int w, int h, bool need_var) {
   if (w <= 0 || h <= 0 || d.size() < (size_t)w * h)
     throw std::invalid_argument("descriptors: plane smaller than its geometry");
   DescFields f;
@@ -21,6 +21,7 @@ DescFields compute_descriptors(const std::vector<double>& d, int w, int h) {
   f.alias.assign(n, 0.0);
   f.lo.assign(n, 0.0);
   f.hi.assign(n, 0.0);
+  if (need_var) f.var.assign(n, 0.0);
   std::vector<double> gx(n), gy(n);
   for (int y = 0; y < h; y++)
     for (int x = 0; x < w; x++) {
@@ -68,6 +69,7 @@ DescFields compute_descriptors(const std::vector<double>& d, int w, int h) {
       f.alias[i] = hp * (1.0 - coh) * vn;
       f.lo[i] = mn;
       f.hi[i] = mx;
+      if (need_var) f.var[i] = var;
     }
   return f;
 }

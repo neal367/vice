@@ -11,6 +11,7 @@
 #include "../src/burst.h"
 #include "../src/color.h"
 #include "../src/descriptors.h"
+#include "../src/detail.h"
 #include "../src/forward.h"
 #include "../src/ibp.h"
 #include "../src/kernels.h"
@@ -1574,6 +1575,52 @@ int main() {
     CHECK(vice_upscale_psf(step.data(), 8, 8, 1, 2, a.data(), 0.45, 24, nan) == -1);
     // Overflow guard mirrors the api.cpp entries.
     CHECK(vice_upscale_psf(step.data(), INT_MAX / 2 + 1, 8, 1, 2, a.data(), 0.0, 1, 0.5) == -1);
+  }
+
+  // Null-space detail prior: deterministic, bounded by the local 3x3 LR range,
+  // and it validates its geometry instead of reading out of bounds.
+  {
+    const int lw = 7, lh = 5, s = 2;
+    std::vector<double> lr((size_t)lw * lh), x((size_t)lw * s * lh * s);
+    for (int y = 0; y < lh; y++)
+      for (int xx = 0; xx < lw; xx++)
+        lr[(size_t)y * lw + xx] = 40.0 + ((xx * 23 + y * 41) % 97);
+    for (int y = 0; y < lh * s; y++)
+      for (int xx = 0; xx < lw * s; xx++)
+        x[(size_t)y * lw * s + xx] = 20.0 + ((xx * 7 + y * 11) % 180);
+    auto a = x, b = x;
+    vice::calibrate_detail(a, lr, lw, lh, s);
+    vice::calibrate_detail(b, lr, lw, lh, s);
+    CHECK(a == b);
+    bool bounded = true;
+    for (int by = 0; by < lh; by++)
+      for (int bx = 0; bx < lw; bx++) {
+        double mn = 1e9, mx = -1e9;
+        for (int dy = -1; dy <= 1; dy++)
+          for (int dx = -1; dx <= 1; dx++) {
+            int y = std::min(lh - 1, std::max(0, by + dy));
+            int xx = std::min(lw - 1, std::max(0, bx + dx));
+            double v = lr[(size_t)y * lw + xx];
+            mn = std::min(mn, v);
+            mx = std::max(mx, v);
+          }
+        // The guard relaxes the local LR range by at most the 20-level
+        // coherent-edge margin (edge descriptor is in [0,1]).
+        const double lo = std::max(0.0, mn - 20.0), hi = std::min(255.0, mx + 20.0);
+        for (int dy = 0; dy < s; dy++)
+          for (int dx = 0; dx < s; dx++) {
+            double v = a[(size_t)(by * s + dy) * lw * s + bx * s + dx];
+            bounded = bounded && std::isfinite(v) && v >= lo - 1e-12 && v <= hi + 1e-12;
+          }
+      }
+    CHECK(bounded);
+    bool threwBadDims = false;
+    try { vice::calibrate_detail(x, lr, 0, lh, s); } catch (const std::invalid_argument&) { threwBadDims = true; }
+    CHECK(threwBadDims);
+    bool threwBadPlane = false;
+    try { std::vector<double> small(3, 0.0); vice::calibrate_detail(small, lr, lw, lh, s); }
+    catch (const std::invalid_argument&) { threwBadPlane = true; }
+    CHECK(threwBadPlane);
   }
 
   // ABI anchor: asserted once, in one place. It used to live inside the dither
