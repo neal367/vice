@@ -44,17 +44,26 @@ guarantee describes), engine vs fixed kernels through the same integer-exact
 quantiser. Higher is better.
 
 ```sh
-node tools/eval/bench-photos.mjs --baselines
+node tools/eval/bench-photos.mjs --scales 2,4 --baselines
 ```
 
 | Scale | **Vice** | Lanczos-3 | Bicubic | Mitchell |
 |---|---:|---:|---:|---:|
-| 2× | **29.36 dB** | 29.08 | 29.02 | 28.98 |
-| 4× | **25.55 dB** | 25.29 | 25.31 | 25.30 |
+| 2× | **29.90 dB** | 29.60 | 29.50 | 29.44 |
+| 4× | **25.81 dB** | 25.56 | 25.55 | 25.52 |
 
-The gain over the best fixed kernel is **+0.28 dB at 2× and +0.26 dB at 4×**.
+The same refreshed baseline includes 3× (`27.51 dB`, ringing `0.099`) and
+**8×** (`23.53 dB`, ringing `1.495 levels/px`); `bun run bench:photos:8x` gates
+it. The 8× gap is the next quality frontier, not a tunable knob: scale-specific
+detail strength/guard/expansion, η₂ and extra pass sweeps were neutral or
+worse.
+
+The gain over the best fixed kernel is **+0.30 dB at 2× and +0.25 dB at 4×**.
 That is the honest state of the current detail prior: the IBP loop adds ~0.2 dB
 over its initializer, and the null-space detail calibration adds the rest.
+The figures above are from the documented r0k.us Kodak files; the previous
+table had two stale rows (`kodim04`, `kodim23`) that did not match that
+download, so absolute means shifted when the baselines were refreshed.
 
 ### Model sensitivity
 
@@ -62,12 +71,12 @@ Same engine, same corpus, different LR degradation:
 
 | LR degradation | Vice | Lanczos-3 |
 |---|---:|---:|
-| box | 29.36 | 29.08 (+0.28) |
-| bicubic | 29.35 | — |
-| Gaussian blur 0.6 + box | 26.56 | 26.54 (+0.02) |
+| box | 29.90 | 29.60 (+0.30) |
+| bicubic | 29.87 | — |
+| Gaussian blur 0.6 + box | 26.91 | 26.90 (+0.01) |
 
 Under a realistic optical blur, the whole reconstruction loop is
-nearly indistinguishable from its initializer (+0.02 dB). The box contract is a
+nearly indistinguishable from its initializer (+0.01 dB). The box contract is a
 guarantee, not a general camera model. Reproduce the blur row with
 `node tools/eval/bench-photos.mjs --degrade blur:0.6 --scales 2` (gated by
 `photo-baselines.blur06.json`).
@@ -81,9 +90,9 @@ The data term is solved. Every remaining dB is a detail-prediction problem.
 ### What the audit says
 
 - IBP iterations add **+0.18 dB** from 0→4 and **+0.02 dB** from 4→8: converged.
-- The null-space detail calibration adds **+0.10 dB at 2× and +0.06 dB at 4×**
-  over the loop, and every one of the 48 box cases improved. Blur sensitivity
-  stays neutral (+0.01 dB mean, ringing slightly lower).
+- The null-space detail calibration and tightened local-range guard add
+  ~0.12 dB at 2× and ~0.07 dB at 4× over the loop, with lower ringing; blur
+  sensitivity stays neutral (+0.01 dB mean, worst case within 0.02 dB).
 - With the edge penalty disabled, 4 iterations are slightly *worse* than the
   Lanczos initializer. The gain comes from the prior, not the loop.
 - Per-image oracle over every init/iteration/eta variant adds **+0.03 dB** over
@@ -111,10 +120,12 @@ Lanczos-3 init
 - **Null-space detail calibration.** After IBP, each `s×s` block's deviation
   from its source sample is scaled by a local-variance gain (about 0.91 in flat
   LR up to 1.48 in strong texture, computed over the 3×3 LR neighborhood) and
-  bounded to that neighborhood's LR range, relaxed up to 20 levels on coherent
-  edges. Low-variance areas shrink ringing/extraneous detail; textured areas
-  keep or expand it. The step is deterministic, local (3×3 LR support) so tiled
-  runs stay bit-exact, and the exact quantizer restores every block sum.
+  bounded tightly to that neighborhood's LR range. The old 20-level
+  coherent-edge allowance let halo re-enter after the loop; removing it
+  improves mean PSNR and cuts ringing (~8%) at both 2× and 4×. Low-variance
+  areas shrink ringing/extraneous detail; textured areas keep or expand it.
+  The step is deterministic, local (3×3 LR support) so tiled runs stay
+  bit-exact, and the exact quantizer restores every block sum.
 
 - **Scales 2×/3×** run single-stage. **4× stages 2→4**; **8× chains 2→4→8**,
   each stage projecting against the original observation.
@@ -122,21 +133,30 @@ Lanczos-3 init
   samples and enforces exact block sums at 16-bit granularity. The engine works
   in 0–255 level units (`sample / 257`, exact since 65535 = 255 × 257), so no
   constant is re-tuned. A 16-bit synthetic carrying 0.7-level detail measures
-  **61.65 dB** on the 16-bit path vs **55.19 dB** on the 8-bit path
-  (`node tools/eval/check-16bit.mjs`, scales 2/3/4/8). The studio decodes 16-bit
-  PNGs at full depth, badges the result **16-bit**, and downloads it as a 16-bit
-  PNG. WebP/JPEG stay 8-bit; neither format has a 16-bit form.
+  **63.34 dB** on the 16-bit path vs **55.19 dB** on the 8-bit path
+  (`node tools/eval/check-16bit.mjs`, scales 2/3/4/8; every scale beats the
+  8-bit path, +8.15 dB at 2×). Neighbourhoods containing sub-level samples keep
+  detail gain ≥1 instead of shrinking fine detail toward the block mean. The
+  studio decodes 16-bit PNGs at full depth, badges the result **16-bit**, and
+  downloads it as a 16-bit PNG. WebP/JPEG stay 8-bit; neither format has a
+  16-bit form.
 - **Noise tolerance (opt-in, ABI v8/v10).** Pinning block means also pins sensor
   noise, so the noisy entry relaxes the data term to `|DHx−y| ≤ ε`. On the Kodak
-  corpus at 2×: **+0.22 dB** at σ 8 uniform noise, **+0.15 dB** under the
-  shot-noise regime, **−0.07 dB** at ε=0 (inside the 0.10 dB cost bound), and
-  **−0.29 dB** when the level is over-declared. The studio arms it only from
+  corpus at 2×: **+0.23 dB** at σ 8 uniform noise, **+0.16 dB** under the
+  shot-noise regime, **−0.08 dB** at ε=0 (inside the 0.10 dB cost bound), and
+  **−0.31 dB** when the level is over-declared. The studio arms it only from
   EXIF ISO and never auto-arms it; large frames use the tiled noisy entry and stitch
   bit-exactly. Results carry a **sums waived** badge.
 - **Softness correction (opt-in, PSF path).** For a declared lens blur, the
-  engine reconstructs against a Gaussian PSF instead of a box (+0.27 dB at
-  σ=0.45 LR px). It costs ~6× more time, is capped at ≤512 px, and is never
-  auto-armed. Sums are explicitly waived.
+  engine reconstructs against a Gaussian PSF instead of a box: **+0.87 dB** at
+  σ=0.45 LR px / 16 passes on 24 Kodak images, with ±0.15 sigma mis-declaration
+  still +0.56/+0.58 dB and every image improving by ≥0.52 dB. It costs ~5×
+  more time, is capped at ≤512 px in the studio, and is never auto-armed. Sums
+  are explicitly waived. 16 passes match 24's oracle gain within 0.002 dB while
+  cutting cost from ~7.5×; at 4× the gain is smaller (+0.34 dB, sigma ±0.15
+  +0.25/+0.12 dB) and still positive on both sides. At 8× it collapses
+  (+0.06 dB on a 2-image probe; over-declared σ goes −0.09 dB), so the studio
+  keeps PSF restricted to 2×–4×.
 - **Burst fusion.** Multi-frame sub-pixel registration with confidence gating,
   up to 8 low-light/burst captures.
 - **JPEG/block awareness (H10)** is implemented and gated but retired from the
@@ -205,7 +225,11 @@ node tools/wasm/tiling-check.mjs         # tiled vs whole (bit-exact)
 node tools/wasm/mem-check.mjs            # measured heap vs the memory model
 node tools/wasm/characterize.mjs         # 12 ABI paths, byte-identical baseline
 node tools/wasm/bench.mjs                # informational: 2×/4×/8× wall time
-node tools/eval/bench-photos.mjs         # PSNR/edge/ringing/SSIM gate
+node tools/eval/bench-photos.mjs         # photo gate: 2×/3×/4× luma+RGB+chroma+ΔE2000
+node tools/eval/bench-photos.mjs --scales 8  # 8× photo fidelity gate
+node tools/eval/check-16bit.mjs          # 16-bit fine-detail gate (2×/3×/4×/8×)
+node tools/eval/check-psf.mjs            # opt-in PSF oracle + sigma sensitivity
+node tools/eval/check-noise.mjs          # opt-in noise path + ISO mapping
 cd web && bun run lint                   # ESLint + tsc --noEmit
 cd web && bun run e2e                    # build first; 30 browser tests
 ```

@@ -4,11 +4,14 @@
 // Generates camera-blurred LR from the Kodak truth (Gaussian blur in linear
 // light at HR, then box decimation), compares the shipped exact-sum path with
 // vice_upscale_psf at a DECLARED sigma, and checks sensitivity to sigma error.
-// Nothing is auto-armed and no baseline is written: this is an acceptance
-// experiment, not a product gate.
+// Default run uses all 24 Kodak images. Gate requires >=+0.25 dB oracle gain,
+// both sigma +/-0.15 sides retaining >=50% of oracle gain and neither
+// regressing >0.02 dB, and no per-image oracle regression >0.05 dB (at 2x;
+// other SCALE values use the lighter positive-gain/no-regression bar).
+// Nothing is auto-armed and no baseline is written (acceptance gate).
 //
 //   node tools/eval/check-psf.mjs
-//   NIMG=24 SIGMA=0.45 ITERS=24 node tools/eval/check-psf.mjs
+//   NIMG=12 SCALE=4 SIGMA=0.45 ITERS=16 node tools/eval/check-psf.mjs
 
 import fs from "node:fs";
 import path from "node:path";
@@ -20,10 +23,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "../..");
 const WASM = path.join(ROOT, "web/public/wasm/core.js");
 const DIR = path.join(HERE, "data/photos");
-const NIMG = Number(process.env.NIMG || 12);
+const NIMG = Number(process.env.NIMG || 24);
 const SIGMA = Number(process.env.SIGMA || 0.45);
-const ITERS = Number(process.env.ITERS || 24);
-const SCALE = 2;
+const ITERS = Number(process.env.ITERS || 16);
+const SCALE = Number(process.env.SCALE || 2);
 
 const core = await (await import(pathToFileURL(WASM).href)).default();
 if (core._vice_abi_version() !== 12) {
@@ -43,7 +46,9 @@ function run(inBytes, w, h, ch, psf, sigma) {
   const t0 = performance.now();
   const rc = psf
     ? core._vice_upscale_psf(pin, w, h, ch, SCALE, pout, sigma, ITERS, 0.5)
-    : core._vice_upscale(pin, w, h, ch, SCALE, pout);
+    : SCALE === 8
+      ? core._vice_upscale_progressive(pin, w, h, ch, SCALE, pout)
+      : core._vice_upscale(pin, w, h, ch, SCALE, pout);
   const ms = performance.now() - t0;
   if (rc !== 0) { core._free(pin); core._free(pout); throw new Error("rc=" + rc); }
   const out = Uint8Array.from(core.HEAPU8.subarray(pout, pout + ow * oh * ch));
@@ -92,9 +97,23 @@ console.log(`  sigma -0.15 gain ${lowGain >= 0 ? "+" : ""}${lowGain.toFixed(3)} 
 console.log(`  worst per-image gain ${worst >= 0 ? "+" : ""}${worst.toFixed(3)} | time ratio ${ratio.toFixed(2)}x`);
 
 let failed = false;
-if (!(gain >= 0.25)) { console.error("FAIL declared-sigma gain < 0.25 dB"); failed = true; }
-if (Math.max(lowGain, highGain) < 0.5 * gain) {
-  console.error("FAIL sigma sensitivity: less than half the oracle gain at sigma +/- 0.15");
+const lowHigh = Math.min(lowGain, highGain);
+// Primary 2x acceptance contract. Other scales validated with a slightly lower
+// bar: PSF must still help and mis-declared sigma must not regress; sensitivity
+// % is reported rather than requiring half-oracle at every scale (4x measures
+// +0.338 dB oracle, +0.248/+0.116 at sigma +/-0.15).
+if (SCALE === 2) {
+  if (!(gain >= 0.25)) { console.error("FAIL declared-sigma gain < 0.25 dB"); failed = true; }
+  if (lowHigh < 0.5 * gain) {
+    console.error("FAIL sigma sensitivity: both +/-0.15 sides must retain half the oracle gain");
+    failed = true;
+  }
+} else {
+  if (!(gain > 0.15)) { console.error("FAIL declared-sigma gain <= 0.15 dB at scale " + SCALE); failed = true; }
+  if (lowHigh < 0.0) { console.error("FAIL sigma +/-0.15 negative gain at scale " + SCALE); failed = true; }
+}
+if (lowHigh < -0.02) {
+  console.error("FAIL sigma +/-0.15 regression beyond 0.02 dB");
   failed = true;
 }
 if (worst < -0.05) { console.error("FAIL a image regressed more than 0.05 dB"); failed = true; }

@@ -46,7 +46,7 @@ struct IbpScratch {
 IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, int iters,
                           const std::vector<double>* x0, const double* clamp_lo_hi,
                           const DeblockParams* deblock, IbpScratch& scratch,
-                          bool apply_detail = false);
+                          bool apply_detail = false, bool preserve_sublevel = false);
 
 struct AutoIters {
   int min_iters = 2;
@@ -124,6 +124,6 @@ IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, 
                            const std::vector<double>* x0 = nullptr,
                            const double* clamp_lo_hi = nullptr,
                            const DeblockParams* deblock = nullptr,
-                           bool apply_detail = false);
+                           bool apply_detail = false, bool preserve_sublevel = false);
 
 }  // namespace vice

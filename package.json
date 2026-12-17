@@ -20,9 +20,11 @@
     "bench:wasm": "node tools/wasm/bench.mjs",
     "bench:native": "node tools/eval/bench-native.mjs",
     "bench:photos": "node tools/eval/bench-photos.mjs",
+    "bench:photos:8x": "node tools/eval/bench-photos.mjs --scales 8",
     "bench:photos:update": "node tools/eval/bench-photos.mjs --update --verbose",
     "check:16bit": "node tools/eval/check-16bit.mjs",
     "check:png16": "bun tools/eval/check-png16.mjs",
-    "check:noise": "bun tools/eval/check-noise.mjs"
+    "check:noise": "bun tools/eval/check-noise.mjs",
+    "check:psf": "node tools/eval/check-psf.mjs"
   }
 }

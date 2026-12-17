@@ -22,7 +22,8 @@ namespace vice {
 ProgressiveResult reconstruct_progressive(const std::vector<double>& y, int lw, int lh,
                                           int target_scale, int iters,
                                           const double* clamp_lo_hi,
-                                          const DeblockParams* deblock) {
+                                          const DeblockParams* deblock,
+                                          bool preserve_sublevel) {
   if (target_scale != 2 && target_scale != 4 && target_scale != 8)
     throw std::invalid_argument("target_scale must be 2, 4, or 8");
   if (lw <= 0 || lh <= 0 || iters < 0 || y.size() != (size_t)lw * lh)
@@ -38,10 +39,12 @@ ProgressiveResult reconstruct_progressive(const std::vector<double>& y, int lw, 
     const bool final_stage = s == target_scale;
     IbpResult r;
     if (!have_prior) {
-      r = reconstruct_ibp(y, lw, lh, s, stage_iters, nullptr, clamp_lo_hi, deblock, scratch, final_stage);
+      r = reconstruct_ibp(y, lw, lh, s, stage_iters, nullptr, clamp_lo_hi, deblock, scratch,
+                          final_stage, preserve_sublevel);
     } else {
       auto init = upsample(prior, lw * (s / 2), lh * (s / 2), 2, kInitKernel);
-      r = reconstruct_ibp(y, lw, lh, s, stage_iters, &init, clamp_lo_hi, deblock, scratch, final_stage);
+      r = reconstruct_ibp(y, lw, lh, s, stage_iters, &init, clamp_lo_hi, deblock, scratch,
+                          final_stage, preserve_sublevel);
     }
     StageReport st;
     st.scale = s;

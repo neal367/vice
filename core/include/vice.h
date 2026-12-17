@@ -59,7 +59,7 @@ typedef enum vice_mode {
  * flags:  TILED selects the ranged (caller clamp range) shape, STAGED selects
  *         progressive staging, DEPTH16 selects 16-bit samples.
  * Unused fields are ignored; mode-specific parameters must be finite.
- * PSF: iters <= 0 selects 24, eta2 <= 0 selects 0.5.
+ * PSF: iters <= 0 selects 16, eta2 <= 0 selects 0.5.
  */
 typedef struct vice_request {
   const void* in;
@@ -149,7 +149,9 @@ int vice_upscale_ranged_progressive(const unsigned char* in, int w, int h, int c
  * by at most one 8-bit level — 257 u16 units — because the output quantiser
  * works on the finer grid; it is not bit-identical.) Precision above 8 bits is
  * therefore carried by the quantiser and the target, not by re-tuning the
- * engine. */
+ * engine. Neighbourhoods carrying sub-level (non-k×257) samples keep detail
+ * gain >=1 so fine structure is not shrunk toward the block mean, while pure
+ * k×257 content follows the 8-bit detail law exactly. */
 int vice_upscale_u16(const uint16_t* in, int w, int h, int ch, int scale, uint16_t* out);
 
 /* ABI v7: tiled 16-bit reconstruction. Same contract as vice_upscale_ranged

@@ -27,6 +27,7 @@ struct ProgressiveResult {
 ProgressiveResult reconstruct_progressive(const std::vector<double>& y, int lw, int lh,
                                           int target_scale, int iters,
                                           const double* clamp_lo_hi = nullptr,
-                                          const DeblockParams* deblock = nullptr);
+                                          const DeblockParams* deblock = nullptr,
+                                          bool preserve_sublevel = false);
 
 }  // namespace vice

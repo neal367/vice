@@ -11,14 +11,17 @@ namespace vice {
 
 IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, int iters,
                           const std::vector<double>* x0, const double* clamp_lo_hi,
-                          const DeblockParams* deblock, bool apply_detail) {
+                          const DeblockParams* deblock, bool apply_detail,
+                          bool preserve_sublevel) {
   IbpScratch scratch;
-  return reconstruct_ibp(lr, lw, lh, s, iters, x0, clamp_lo_hi, deblock, scratch, apply_detail);
+  return reconstruct_ibp(lr, lw, lh, s, iters, x0, clamp_lo_hi, deblock, scratch, apply_detail,
+                         preserve_sublevel);
 }
 
 IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, int iters,
                           const std::vector<double>* x0, const double* clamp_lo_hi,
-                          const DeblockParams* deblock, IbpScratch& scratch, bool apply_detail) {
+                          const DeblockParams* deblock, IbpScratch& scratch, bool apply_detail,
+                          bool preserve_sublevel) {
   if (lw <= 0 || lh <= 0 || s <= 0 || iters < 0 || lr.size() != (size_t)lw * lh)
     throw std::invalid_argument("bad dims");
   double lo = std::numeric_limits<double>::infinity();
@@ -39,7 +42,7 @@ IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, 
   IbpResult r;
   r.residuals.push_back(forward_residual(x, hw, hh, lr, lw, lh, s));
   if (iters == 0) {
-    if (apply_detail) calibrate_detail(x, lr, lw, lh, s);
+    if (apply_detail) calibrate_detail(x, lr, lw, lh, s, preserve_sublevel);
     r.x = std::move(x);
     r.iters_used = 0;
     return r;
@@ -98,7 +101,7 @@ IbpResult reconstruct_ibp(const std::vector<double>& lr, int lw, int lh, int s, 
     x.swap(corrected);
     r.residuals.push_back(forward_residual(x, hw, hh, lr, lw, lh, s));
   }
-  if (apply_detail) calibrate_detail_from_desc(x, lr, lw, lh, s, desc);
+  if (apply_detail) calibrate_detail_from_desc(x, lr, lw, lh, s, desc, preserve_sublevel);
   r.x = std::move(x);
   r.iters_used = iters;
   return r;

@@ -225,7 +225,7 @@ export async function upscaleImagePsf(
   h: number,
   scale: Scale,
   sigma: number,
-  iters = 24,
+  iters = 16,
 ): Promise<UpscaleResult> {
   if (input.length !== w * h * 4) throw new Error("upscale: sample count mismatch");
   if (!(sigma > 0) || !Number.isFinite(sigma)) throw new Error("input softness must be positive");

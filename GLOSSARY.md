@@ -14,7 +14,7 @@
 - **Range space**: component of HR estimate determined by LR observation (must match y through DH).
 - **Null space**: component invisible to D (high frequencies D kills). Only place "detail" can live without breaking consistency. Any null-space addition is assumption, not recovered information.
 - **Exact reconstruction constraint**: every s×s output block sums to s²× source byte (box D). Shipped engine guarantee via clamp-aware box projection + integer-exact quantization.
-- **Detail calibration**: null-space prior applied after IBP and before the exact quantizer; scales each s×s block's deviation from its LR sample by a local-variance gain and guards it to the local 3×3 LR range (relaxed on coherent edges). Preserves block sums via the quantizer.
+- **Detail calibration**: null-space prior applied after IBP and before the exact quantizer; scales each s×s block's deviation from its LR sample by a local-variance gain and guards it tightly to the local 3×3 LR range. On 16-bit sources, neighbourhoods containing sub-level samples keep gain ≥1 so fine detail is not shrunk. Preserves block sums via the quantizer.
 - **Back-projection (IBP)**: iterative correction `x ← x + P(y − DHx)` with back-projection kernel P. Irani-Peleg lineage.
 - **Frequency-consistent reconstruction**: candidate HR accepted only when `DHx* ≈ y` within bound. Closed loop, not open-loop interpolation.
 - **Local Reconstruction Complexity (hypothesis)**: minimal local model order explaining a neighborhood without unsupported HF energy. Unvalidated — must be defined, tested, falsified.

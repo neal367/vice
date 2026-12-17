@@ -1,42 +1,42 @@
 {
   "exact-2x-rgb": {
     "rc": 0,
-    "hash": "4929c62776bfbeea63e591b6b0247f1d",
+    "hash": "6e1facaffe873102f49b8a5174df6aec",
     "residual": 0
   },
   "exact-3x-gray": {
     "rc": 0,
-    "hash": "e93e76fdfd27fb1cb070d7d2f16f3e4b",
+    "hash": "73a57d1ba39986317feea20a4819289c",
     "residual": 0
   },
   "exact-4x-rgba": {
     "rc": 0,
-    "hash": "e52900a53de3cb067706d01bae2d445f",
+    "hash": "89a10c5c488568991d77436800dade74",
     "residual": 0
   },
   "progressive-8x-rgb": {
     "rc": 0,
-    "hash": "2be4ee44f3f2b1e038fe7d274626689b",
+    "hash": "10e0ab14ec574eb52b195dd729592a44",
     "residual": 0
   },
   "ranged-2x-tile": {
     "rc": 0,
-    "hash": "9d4b3bc038894fbd0017ef0ff0f1bff7",
+    "hash": "3a5b36e8542083a6233a0839fd2d1888",
     "residual": 0
   },
   "ranged-progressive-8x-tile": {
     "rc": 0,
-    "hash": "6a20cf768ebb08621a9e07213f626fd5",
+    "hash": "b8a94ccf4917f3bde2df5e42e23e13ee",
     "residual": 0
   },
   "u16-2x-rgb": {
     "rc": 0,
-    "hash": "d599c4f5d970a43340a04d17b33c8df8",
+    "hash": "ce5bab1c8f50b2aa1a070398e5819fd5",
     "residual": 0
   },
   "ranged-u16-3x-tile": {
     "rc": 0,
-    "hash": "e6a82d8050cdca9f53e0f27e42143fd4",
+    "hash": "bec4a7c19030394b193e20f375adc198",
     "residual": 0
   },
   "noisy-2x": {
@@ -51,8 +51,8 @@
   },
   "psf-2x-s045": {
     "rc": 0,
-    "hash": "b4628237b54b16a468b6c469b8fe16c5",
-    "residual": 10.320995510751
+    "hash": "3913b237a1754f2c5d6a1e4f09f3ce57",
+    "residual": 8.414423223323
   },
   "burst-2x-3frames": {
     "rc": 0,

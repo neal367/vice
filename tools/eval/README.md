@@ -106,35 +106,39 @@ node tools/eval/bench-native.mjs --size 512 --runs 9
 scores the result against full-resolution truth.
 
 ```sh
-# Gate: fails if any case drops >0.05 dB PSNR or rings >0.15 levels/px more
+# Gate default scales 2x/3x/4x; fails if any case drops >0.05 dB PSNR,
+# >0.05 dB RGB, >0.10 dB chroma, gains >0.05 ΔE2000, or rings >0.15 levels/px more
 node tools/eval/bench-photos.mjs
 
 # Show per-image rows
 node tools/eval/bench-photos.mjs --verbose
 
-# Re-baseline after an intentional algorithm change
-node tools/eval/bench-photos.mjs --update
+# 8x is gated against the same baseline file as a separate (heavier) pass
+bun run bench:photos:8x
 
-# Other scales (default 2,4; 8 needs ~1 GB and a while)
-# 3x center-crops images whose dimensions are not divisible by 3, so Kodak
-# actually produces cases instead of silently skipping all of them.
+# Re-baseline after an intentional algorithm change (merge selected scales)
+node tools/eval/bench-photos.mjs --update
+node tools/eval/bench-photos.mjs --scales 8 --update
+
+# Other scales/limits (3x center-crops images whose dimensions are not divisible
+# by 3, so Kodak actually produces cases instead of silently skipping all of them)
 node tools/eval/bench-photos.mjs --scales 2,3,4,8 --limit 6
 
 # Candidate engine through the same harness (no gate; write per-case JSON)
 node tools/eval/bench-photos.mjs --engine .scratch/probe/out/core.js \
   --scales 2,3,4 --no-gate --json .scratch/probe/results/exp.json
 
-# Realistic LR degradations and extra metrics
-node tools/eval/bench-photos.mjs --degrade blur:0.6 --channels rgb --metrics psnr,ssim,de2000
-node tools/eval/bench-photos.mjs --degrade yuv420 --channels chroma
-node tools/eval/bench-photos.mjs --degrade jpeg:8 --channels rgb   # needs ffmpeg
+# Realistic LR degradations and extra metrics (colour metrics are always on)
+node tools/eval/bench-photos.mjs --degrade blur:0.6 --scales 2 --metrics ms-ssim,de2000
+node tools/eval/bench-photos.mjs --degrade yuv420 --scales 2
+node tools/eval/bench-photos.mjs --degrade jpeg:8 --scales 2   # needs ffmpeg
 
 # Standard report-only sets (download once; gitignored)
 node tools/eval/fetch-sets.mjs --sets set5,set14
 node tools/eval/bench-photos.mjs --corpus set5,set14 --no-gate
 
-# Score Lanczos-3 / bicubic / Mitchell through the same quantiser (~1 min)
-node tools/eval/bench-photos.mjs --baselines
+# Score Lanczos-3 / bicubic / Mitchell through the same quantiser (~3 min with 24 images)
+node tools/eval/bench-photos.mjs --scales 2,4 --baselines
 ```
 
 `--baselines` answers "is the loop actually worth it?" on the same cases: each
@@ -145,10 +149,10 @@ numbers (24 images, 48 cases):
 
 | scale | engine | lanczos3 | bicubic | mitchell |
 |---|---|---|---|---|
-| 2× | 29.36 | 29.08 (−0.28) | 29.02 (−0.34) | 28.98 (−0.38) |
-| 4× | 25.55 | 25.29 (−0.26) | 25.31 (−0.24) | 25.30 (−0.25) |
+| 2× | 29.90 | 29.60 (−0.30) | 29.50 (−0.40) | 29.44 (−0.46) |
+| 4× | 25.81 | 25.56 (−0.25) | 25.55 (−0.26) | 25.52 (−0.29) |
 
-So the engine buys **+0.28 dB at 2× and +0.26 dB at 4×** over the best fixed
+So the engine buys **+0.30 dB at 2× and +0.25 dB at 4×** over the best fixed
 kernel here (the guarded loop contributes ~0.18/0.20 dB; the variance-calibrated
 detail prior adds the rest). The margin is real but small, and it is not where
 the product's value lives — the guarantees are. Treat these baselines as the
@@ -159,9 +163,14 @@ exact sums by a clear margin is not buying quality.
 PSNR is measured on luma Y against the truth (fidelity, not consistency).
 *Edge* PSNR uses the top-decile gradient mask, fixed by the truth so runs stay
 comparable. *Ringing* is the mean overshoot beyond the truth's own 3×3 range in
-levels/pixel. The gate fails a case on any of: PSNR drop >0.05 dB, edge-PSNR
-drop >0.05 dB, ringing growth >0.15, SSIM drop >0.002, a broken exact-sum
-contract, or a forward residual above 1e-9 (normal runs are ~1e-14).
+levels/pixel. Colour inputs also record RGB PSNR, chroma PSNR and CIEDE2000, so
+channel-independent detail/color regressions cannot hide behind luma. The gate
+fails a case on any of: PSNR drop >0.05 dB, RGB drop >0.05 dB, chroma drop
+>0.10 dB, ΔE2000 growth >0.05, edge-PSNR drop >0.05 dB, ringing growth >0.15,
+SSIM drop >0.002, a broken exact-sum contract, or a forward residual above
+1e-9 (normal runs are ~1e-14). The baseline file stores all scales; a gate run
+only checks the scales selected for that run, so default `2,3,4` and the `8`
+pass share one honest baseline.
 
 ### Degradation sensitivity
 
@@ -178,21 +187,22 @@ Current 2× numbers (24 Kodak):
 
 | LR | engine | lanczos3 |
 |---|---:|---:|
-| box | 29.36 | 29.08 (+0.28) |
-| bicubic | 29.35 | — |
-| Gaussian 0.6 + box | 26.56 | 26.54 (+0.02) |
+| box | 29.90 | 29.60 (+0.30) |
+| bicubic | 29.87 | — |
+| Gaussian 0.6 + box | 26.91 | 26.90 (+0.01) |
 
-The blur row is the honest test: the box advantage collapses to **+0.02 dB**.
+The blur row is the honest test: the box advantage collapses to **+0.01 dB**.
 A change that only moves the box row is optimizing the contract, not the photo
 model. The blur run is gated by `photo-baselines.blur06.json`; re-baseline it
 with `--degrade blur:0.6 --scales 2 --update` after an intentional change.
 
-**Extended measurement (report-only).** The same harness also supports:
+**Extended measurement.** The same harness also supports:
 
-- `--channels rgb|chroma|all` — RGB and Cb/Cr PSNR, because every shipped
-  baseline is luma-only.
-- `--metrics ms-ssim,banding,de2000` — MS-SSIM, a deterministic banding proxy
-  (second-difference energy in the flattest half of the truth), and CIEDE2000.
+- RGB PSNR, chroma PSNR and CIEDE2000 are recorded and gated for every colour
+  case by default; `--channels` is only a JSON label now.
+- `--metrics ms-ssim,banding` — MS-SSIM and a deterministic banding proxy
+  (second-difference energy in the flattest half of the truth) remain
+  report-only extras.
 - `--degrade bicubic|blur:SIGMA|yuv420|jpeg:Q` — anti-aliased bicubic LR,
   linear-light Gaussian blur (SIGMA in LR pixels) before box sampling, 4:2:0
   chroma subsampling, and an optional ffmpeg JPEG round-trip (`Q` is ffmpeg
@@ -205,9 +215,19 @@ with `--degrade blur:0.6 --scales 2 --update` after an intentional change.
 - Scales that do not divide an image (3× on 768×512) are measured on a
   deterministic center crop, so a scale cannot silently check zero cases.
 
-New metrics are **report-only**: `--update` stores whatever was computed, so do
-not run it during an experiment. Compare the candidate's per-case JSON against
-the unchanged shipped baseline.
+The extra report-only metrics (`ms-ssim`, `banding`) are stored by `--update`,
+so do not run `--update` during an experiment. Compare the candidate's per-case
+JSON against the unchanged shipped baseline.
+
+### Quantizer E4 (rejected 2026-12)
+
+`VICE_EXPERIMENT_QUANTIZER=1` (`build-variant.ps1 -Quantizer`) spends the ±1
+round-off correction on the flattest in-block samples instead of the largest
+fractional headroom. On 24 Kodak images at 2×/4× it lost fidelity:
+PSNR **27.800 vs 27.857 dB**, ringing **0.193 vs 0.159 levels/px**, SSIM
+**0.8186 vs 0.8198** (RGB 27.745, chroma 46.311, ΔE2000 2.577). The disabled
+hook stays in `api.cpp` for experiments; the default quantizer remains the
+L2-greedy largest-fractional donor, which is PSNR-optimal under exact sums.
 
 **Experiment protocol.** Pre-register the hypothesis (`.scratch/probe/experiments.json`),
 build the candidate behind a `VICE_EXPERIMENT_*` define with a separate
@@ -244,11 +264,19 @@ $d = "tools/eval/data/photos"; New-Item -ItemType Directory $d -Force | Out-Null
 1..24 | % { Invoke-WebRequest ("https://r0k.us/graphics/kodak/kodak/kodim{0:d2}.png" -f $_) -OutFile (Join-Path $d ("kodim{0:d2}.png" -f $_)) }
 ```
 
-Reference numbers on the shipped build: mean PSNR **27.452 dB**, edge
-**21.456 dB**, ringing **0.165 levels/px** over 48 cases (24 images × 2×,4×,
-~12 s). The null-space detail calibration accounts for +0.076 dB of the PSNR
-(2× +0.096, 4× +0.055; all 48 box cases improved) and leaves blur sensitivity
-neutral (mean +0.010 dB on the blur:0.6 row, worst case −0.034 dB).
+Reference numbers on the shipped build: mean PSNR **27.857 dB**, edge
+**21.292 dB**, ringing **0.159 levels/px**, SSIM **0.8198**, RGB **27.808 dB**,
+chroma **46.746 dB**, ΔE2000 **2.532** over 48 cases (24 images × 2×,4×). The
+same baseline also carries 3× (**27.505 dB**, ringing **0.099**) and 8×
+(**23.528 dB**, ringing **1.495**, SSIM **0.558**), gated by
+`bun run bench:photos:8x`. The 8× gap is predictive-prior-limited: scale-specific
+detail strength, flat shrink, expansion, guard cap, eta2 and extra stage-8
+iterations were all neutral or worse on Kodak.
+null-space detail calibration plus tight local-range guard account for the
+remaining gain over the loop and lower ringing; blur sensitivity is neutral
+(+0.01 dB mean, worst case within 0.02 dB). The previous table's `kodim04` and
+`kodim23` rows did not match the documented r0k.us download; the refreshed
+baselines are consistent with the corpus command above.
 
 ## 16-bit gate
 
@@ -258,11 +286,15 @@ node tools/eval/check-16bit.mjs
 
 Reconstructs a synthetic 16-bit image whose fine structure (amplitude 180/65535,
 i.e. 0.7 of an 8-bit level) is invisible after 8-bit rounding, then asserts
-exact 16-bit block sums, a forward residual under 1e-5, and at least +1 dB over
-the 8-bit path at 2× (the fine-structure claim; larger scales are gated on exact
-sums and residual). It runs scales 2, 3, 4 and 8 (the whole product surface).
-Current numbers at 2×: **61.65 dB** vs **55.19 dB** (+6.47); every scale keeps
-exact sums and a residual near 1e-14. It also checks the ABI version, so it
+exact 16-bit block sums, a forward residual under 1e-5, >+1 dB over the 8-bit
+path at 2×, and >+0.5 dB over the 8-bit path at 3×/4×/8×. It runs scales 2, 3,
+4 and 8 (the whole product surface).
+Current numbers at 2×: **63.34 dB** vs **55.19 dB** (+8.15); every scale keeps
+exact sums and a residual near 1e-14 and beats the 8-bit path
+(3× +3.88, 4× +2.58, 8× +0.88 dB). The 16-bit path keeps gain ≥1 for
+neighbourhoods with sub-level samples so fine detail is preserved instead of
+shrunk toward the block mean; pure 8-bit content lifted to 16-bit (integer
+level samples) follows the original law. It also checks the ABI version, so it
 fails loudly if the WASM and the JS layer drift apart.
 
 ## Noise gate
@@ -329,17 +361,28 @@ bit for bit, so nothing was lost by merging.
 ## PSF opt-in gate
 
 ```sh
-node tools/eval/check-psf.mjs     # NIMG, SIGMA, ITERS env overrides available
+node tools/eval/check-psf.mjs     # NIMG, SCALE, SIGMA, ITERS env overrides available
 ```
 
 H11's PSF-aware mode reconstructs against `y = D·Bσ·x` (lens blur before box
 sampling) instead of `y = Dx`. It is opt-in and waives exact sums because
 exact box projection would enforce the wrong constraint once `B ≠ I`. The
 gate generates blurred LR from Kodak truth, declares σ, and checks ≥+0.25 dB
-gain, ≥50% of the gain at σ±0.15, and no per-image regression >0.05 dB.
-Current: **+0.271 dB** at σ=0.45 LR px / 24 passes, sensitivity +0.443/−0.077,
-worst image +0.049 dB, at ~6.3× the default cost. σ cannot be inferred from
-the engine residual, so the UI must ask the user to declare it.
+gain, **both** σ±0.15 sides retaining ≥50% of the oracle gain and neither
+regressing >0.02 dB, plus no per-image oracle regression >0.05 dB.
+Current: **+0.865 dB** at σ=0.45 LR px / 16 passes on 24 Kodak images;
+sigma ±0.15 sensitivity **+0.557 / +0.581 dB**, worst image **+0.527 dB**, at
+~5× the default cost. 16 passes match 24 passes' oracle gain within 0.002 dB
+while cutting cost from ~7.5× and improving balance across sigma error.
+At 4× (`SCALE=4 NIMG=6`): +0.338 dB oracle gain, sigma ±0.15 +0.248/+0.116 dB,
+worst +0.172 dB, ~10.2× cost — positive on both sides but sensitivity is
+weaker; the script applies the stricter half-oracle gate at 2× and a
+positive/no-regression bar at other scales. At 8× (2-image probe, `SCALE=8`):
++0.057 dB oracle, sigma ±0.15 +0.074/−0.085 dB — fails the scale gate; PSF is
+not recommended at 8× and the studio excludes it. σ cannot be inferred from the
+engine residual, so the UI must ask the user to declare it. The adjoint blur
+runs at LR pixel spacing (σ_lr), not HR spacing; applying σ_hr on the LR grid
+over-smoothed by the scale factor and made over-declared sigma lose quality.
 
 ## ISO calibration (noise path)
 
@@ -392,7 +435,8 @@ tools/eval/
 ├── baselines.json        # Stored constraint baselines
 ├── bench-photos.mjs      # Fidelity bench (corpora, degradations, candidate runs)
 ├── build-variant.ps1     # isolated experimental WASM build (kernel/stage flags)
-├── photo-baselines.json  # Kodak per-case fidelity baselines
+├── photo-baselines.json  # Kodak box per-case fidelity baseline (scales 2/3/4/8)
+├── photo-baselines.blur06.json  # Kodak blur:0.6 2x baseline
 ├── photo-baselines.<corpus>.json  # Report-only standard-set baselines
 ├── fetch-sets.mjs        # Download Set5/Set14/BSD100/Urban100 (gitignored)
 ├── check-16bit.mjs       # 16-bit engine gate (scales 2/3/4/8, sums, residual)

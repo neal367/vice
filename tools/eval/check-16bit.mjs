@@ -9,7 +9,8 @@
 //
 // Scales 2, 3, 4 and 8 are all product-reachable; 4 and 8 stage 2->4 and
 // 2->4->8. Every scale must keep exact 16-bit block sums and a forward
-// residual under 1e-5, and the 16-bit path must beat the 8-bit path at 2x.
+// residual under 1e-5, beat the 8-bit path at 2x by >1 dB, and beat it on
+// every other scale by >0.5 dB (the preserve-sublevel detail path).
 //
 //   node tools/eval/check-16bit.mjs
 
@@ -102,10 +103,14 @@ for (const S of [2, 3, 4, 8]) {
 
   if (sumErr !== 0) { console.error("  FAIL " + S + "x exact 16-bit block sums"); failed = true; }
   if (!(residual < 1e-5)) { console.error("  FAIL " + S + "x forward residual"); failed = true; }
-  // The fine-structure claim is measured at 2x (the documented number); the
-  // larger scales are gated on the exactness/consistency invariants.
+  // Fine-structure gain is measured on every product scale. The 2x claim has
+  // the strict >1 dB bar; larger scales must at least keep a >0.5 dB win.
   if (S === 2 && !(gain > 1.0)) {
     console.error("  FAIL 2x 16-bit path must beat the 8-bit path by >1 dB");
+    failed = true;
+  }
+  if (S !== 2 && !(gain > 0.5)) {
+    console.error("  FAIL " + S + "x 16-bit path must beat the 8-bit path by >0.5 dB");
     failed = true;
   }
 }

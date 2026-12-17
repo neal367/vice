@@ -25,7 +25,8 @@ thread_local double g_psf_residual = -1.0;
 // a single call with a huge sigma allocates a multi-megabyte kernel and loops
 // for minutes — a public ABI must not let one caller wedge a worker.
 constexpr double kMaxSigmaLr = 4.0;
-// Iteration cap: the shipped mode runs 24; more passes only cost time.
+// Iteration cap for explicit callers; product default is 16 (measured equal to
+// 24 in oracle gain, better balanced sigma sensitivity, ~5.5x vs ~7.5x cost).
 constexpr int kMaxIters = 256;
 
 // Same overflow rule as the api.cpp entries: scaled dimensions and their
@@ -71,9 +72,13 @@ void blur_hr(const std::vector<double>& in, int w, int h, double sigma,
     }
 }
 
-// No exact projection; the clamp and R_edge penalty keep the iterate bounded.
+// Adjoint of the forward Gaussian blur + box decimation. The residual lives on
+// the LR grid, so its Gaussian is applied at LR pixel spacing (sigma_lr), then
+// upsampled. Applying the HR sigma here (the old path) over-smoothed by the
+// scale factor: sigma 0.45 LR became 0.90 LR -> 1.8 HR at 2x, making declared
+// sigma sensitivity asymmetric (over-declaration lost quality).
 double reconstruct_psf_channel(const std::vector<double>& lr, int lw, int lh, int s, int iters,
-                               double sigma_hr, double eta2, std::vector<double>& x,
+                               double sigma_lr, double sigma_hr, double eta2, std::vector<double>& x,
                                const std::vector<double>* x0) {
   const int hw = lw * s, hh = lh * s;
   const size_t hr_size = static_cast<size_t>(hw) * hh;
@@ -98,8 +103,8 @@ double reconstruct_psf_channel(const std::vector<double>& lr, int lw, int lh, in
     res = std::sqrt(se / down.size());
     rlr.resize(down.size());
     for (size_t i = 0; i < down.size(); i++) rlr[i] = lr[i] - down[i];
-    // Adjoint of a symmetric Gaussian at the LR scale.
-    blur_hr(rlr, lw, lh, sigma_hr, rblur);
+    // LR-scale adjoint: blur at the LR pixel spacing before upsampling.
+    blur_hr(rlr, lw, lh, sigma_lr, rblur);
     upsample_apply(bilinear, rblur, corr, blurred);
     corrected.resize(hr_size);
     for (size_t i = 0; i < hr_size; i++) corrected[i] = x[i] + corr[i];
@@ -137,7 +142,7 @@ int upscale_psf(const unsigned char* in, int w, int h, int ch, int scale,
           up_init = upsample(prior, w * (stage_scale / 2), h * (stage_scale / 2), 2, kInitKernel);
           init = &up_init;
         }
-        const double r = reconstruct_psf_channel(lr, w, h, stage_scale, iters,
+        const double r = reconstruct_psf_channel(lr, w, h, stage_scale, iters, sigma_lr,
                                                  sigma_lr * stage_scale, eta2, x, init);
         worst = std::max(worst, r);
         if (stage_scale == scale) break;
@@ -145,7 +150,8 @@ int upscale_psf(const unsigned char* in, int w, int h, int ch, int scale,
         stage_scale *= 2;
       }
     } else {
-      worst = reconstruct_psf_channel(lr, w, h, scale, iters, sigma_lr * scale, eta2, x, nullptr);
+      worst = reconstruct_psf_channel(lr, w, h, scale, iters, sigma_lr, sigma_lr * scale, eta2,
+                                      x, nullptr);
     }
     for (int by = 0; by < h; by++)
       for (int bx = 0; bx < w; bx++)

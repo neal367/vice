@@ -1470,14 +1470,14 @@ int main() {
       CHECK(std::fabs(vr.residual - vice_last_residual()) < 1e-12);
     }
 
-    // PSF: request defaults (iters 0, eta2 0) select 24/0.5 and equal the entry.
+    // PSF: request defaults (iters 0, eta2 0) select 16/0.5 and equal the entry.
     {
       std::vector<unsigned char> pa((size_t)w * 2 * h * 2 * ch), pb(pa.size());
       r.scale = 2; r.flags = 0; r.mode = VICE_MODE_PSF; r.sigma = 0.45; r.iters = 0; r.eta2 = 0.0;
       r.out = pa.data();
       vr = vice_run(&r);
       CHECK(vr.status == 0);
-      CHECK(vice_upscale_psf(in.data(), w, h, ch, 2, pb.data(), 0.45, 24, 0.5) == 0);
+      CHECK(vice_upscale_psf(in.data(), w, h, ch, 2, pb.data(), 0.45, 16, 0.5) == 0);
       CHECK(pa == pb);
       CHECK(std::fabs(vr.residual - vice_psf_last_residual()) < 1e-12);
     }
@@ -1604,9 +1604,10 @@ int main() {
             mn = std::min(mn, v);
             mx = std::max(mx, v);
           }
-        // The guard relaxes the local LR range by at most the 20-level
-        // coherent-edge margin (edge descriptor is in [0,1]).
-        const double lo = std::max(0.0, mn - 20.0), hi = std::min(255.0, mx + 20.0);
+        // The guard relaxes the local LR range by at most the configured
+        // edge margin (default 0 = tight local range).
+        const double lo = std::max(0.0, mn - VICE_DETAIL_EDGE_MARGIN),
+                     hi = std::min(255.0, mx + VICE_DETAIL_EDGE_MARGIN);
         for (int dy = 0; dy < s; dy++)
           for (int dx = 0; dx < s; dx++) {
             double v = a[(size_t)(by * s + dy) * lw * s + bx * s + dx];
@@ -1614,6 +1615,33 @@ int main() {
           }
       }
     CHECK(bounded);
+
+    // 16-bit sub-level detail: a fractional LR neighbourhood keeps detail
+    // instead of shrinking it toward the block mean; pure integer levels (an
+    // 8-bit image lifted to 16-bit) stay bit-identical to the 8-bit law.
+    std::vector<double> lrFine((size_t)lw * lh);
+    for (int y = 0; y < lh; y++)
+      for (int xx = 0; xx < lw; xx++)
+        lrFine[(size_t)y * lw + xx] = 100.0 + ((xx * 13 + y * 7) % 21 - 10) + 0.37;
+    std::vector<double> xFine((size_t)(lw * s) * (lh * s));
+    for (int y = 0; y < lh * s; y++)
+      for (int xx = 0; xx < lw * s; xx++) {
+        const int bx = xx / s, by = y / s;
+        const double dev = ((xx * 3 + y * 5) % 5 - 2) * 0.5;  // inside block range
+        xFine[(size_t)y * lw * s + xx] = lrFine[(size_t)by * lw + bx] + dev;
+      }
+    auto finePlain = xFine, finePreserved = xFine;
+    vice::calibrate_detail(finePlain, lrFine, lw, lh, s, false);
+    vice::calibrate_detail(finePreserved, lrFine, lw, lh, s, true);
+    bool preserved = false;
+    for (size_t i = 0; i < xFine.size(); i++)
+      if (std::fabs(finePreserved[i] - finePlain[i]) > 1e-9) preserved = true;
+    CHECK(preserved);
+
+    auto intPlain = xFine, intPreserved = xFine;
+    vice::calibrate_detail(intPlain, lr, lw, lh, s, false);
+    vice::calibrate_detail(intPreserved, lr, lw, lh, s, true);
+    CHECK(intPlain == intPreserved);
     bool threwBadDims = false;
     try { vice::calibrate_detail(x, lr, 0, lh, s); } catch (const std::invalid_argument&) { threwBadDims = true; }
     CHECK(threwBadDims);

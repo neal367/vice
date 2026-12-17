@@ -43,8 +43,11 @@ const ROOT = path.resolve(HERE, "../..");
 const WASM = path.join(ROOT, "web/public/wasm/core.js");
 const TOLERANCE_DB = 0.05;
 const EDGE_TOLERANCE_DB = 0.05;
+const RGB_TOLERANCE_DB = 0.05;
+const CHROMA_TOLERANCE_DB = 0.10;
 const MAX_RINGING_GROWTH = 0.15;
 const MAX_SSIM_DROP = 0.002;
+const MAX_DELTA_E_GROWTH = 0.05;
 const MAX_RESIDUAL = 1e-9;
 
 const argv = process.argv.slice(2);
@@ -58,10 +61,10 @@ const list = (value) => String(value).split(",").map((v) => v.trim()).filter(Boo
 if (has("--help") || has("-h")) {
   console.log(`usage: node tools/eval/bench-photos.mjs [options]
 
-  --scales 2,4          scales to run (default 2,4)
+  --scales 2,3,4        scales to run (default 2,3,4; 8x gated via --scales 8)
   --corpus kodak,set5   corpora (default kodak)
   --degrade box         box | bicubic | blur:SIGMA | yuv420 | jpeg:QV
-  --channels y          y | rgb | chroma | all
+  --channels all        recorded in JSON (RGB/chroma/dE always measured for colour)
   --metrics psnr,...    psnr,edge,ringing,ssim,ms-ssim,banding,de2000
   --engine CORE.js      engine under test (default committed WASM)
   --baselines           report fixed-kernel comparisons
@@ -79,20 +82,18 @@ const VERBOSE = has("--verbose");
 const BASELINES_MODE = has("--baselines");
 const NO_GATE = has("--no-gate");
 const PERF = has("--perf");
-const SCALES = list(arg("--scales", "2,4")).map(Number);
+const SCALES = list(arg("--scales", "2,3,4")).map(Number);
 if (SCALES.length === 0 || SCALES.some((s) => !Number.isInteger(s) || s < 2)) {
   console.error("--scales needs a comma-separated list of integers >= 2");
   process.exit(2);
 }
 const CORPORA = list(arg("--corpus", "kodak"));
 const DEGRADE = String(arg("--degrade", "box"));
-const CHANNELS = String(arg("--channels", "y"));
-const METRICS = new Set(list(arg("--metrics", "psnr,edge,ringing,ssim")));
+const CHANNELS = String(arg("--channels", "all"));
+const METRICS = new Set(list(arg("--metrics", "psnr,edge,ringing,ssim,de2000")));
 const ENGINE = String(arg("--engine", WASM));
 const JSON_OUT = arg("--json", null);
 const LIMIT = Math.max(0, Number(arg("--limit", "0")) || 0);
-const wantRgb = CHANNELS === "rgb" || CHANNELS === "all";
-const wantChroma = CHANNELS === "chroma" || CHANNELS === "all";
 
 function parseDegrade(spec) {
   const [kind, raw] = String(spec).split(":");
@@ -278,11 +279,16 @@ for (const corpus of CORPORA) {
         w, h, ch,
       };
       if (crop.cropped) row.crop = { x0: crop.x0, y0: crop.y0 };
-      if (wantRgb) row.psnrRgb = psnrRgb(r.out, truth);
-      if (wantChroma) row.psnrChroma = ch >= 3 ? psnrChroma(r.out, truth, ch) : NaN;
+      // Colour/perceptual metrics are always recorded for colour inputs, so
+      // gating catches channel-independent detail regressions the luma PSNR
+      // misses.
+      if (ch >= 3) {
+        row.psnrRgb = psnrRgb(r.out, truth);
+        row.psnrChroma = psnrChroma(r.out, truth, ch);
+        row.deltaE2000 = deltaE2000(r.out, truth, ch);
+      }
       if (METRICS.has("ms-ssim") || METRICS.has("msssim")) row.msSsim = msSsim(outY, truthY, w, h);
       if (METRICS.has("banding")) row.banding = bandingScore(outY, truthY, w, h);
-      if (METRICS.has("de2000") || METRICS.has("deltae")) row.deltaE2000 = ch >= 3 ? deltaE2000(r.out, truth, ch) : NaN;
       if (PERF) {
         row.ms = r.ms;
         row.heapBytes = r.heapBytes;
@@ -371,9 +377,11 @@ for (const corpus of CORPORA) {
     const baseFile = baselinePath(HERE, corpus, degradeTag);
     if (UPDATE) {
       const prev = fs.existsSync(baseFile) ? JSON.parse(fs.readFileSync(baseFile, "utf8")) : { cases: {} };
+      const prevScales = Array.isArray(prev.scales) ? prev.scales : [];
+      const mergedScales = [...new Set([...prevScales, ...SCALES])].sort((a, b) => a - b);
       fs.writeFileSync(baseFile, JSON.stringify({
         tolerance: TOLERANCE_DB,
-        scales: SCALES,
+        scales: mergedScales,
         cases: { ...prev.cases, ...results },
       }, null, 2) + "\n");
       console.log("baselines written: " + path.relative(ROOT, baseFile));
@@ -397,18 +405,34 @@ for (const corpus of CORPORA) {
         const dS = want.ssim === undefined ? 0 : got.ssim - want.ssim;
         const dE = Number.isFinite(want.edgePsnr) && Number.isFinite(got.edgePsnr)
           ? got.edgePsnr - want.edgePsnr : 0;
+        const dRGB = Number.isFinite(want.psnrRgb) && Number.isFinite(got.psnrRgb)
+          ? got.psnrRgb - want.psnrRgb : 0;
+        const dChroma = Number.isFinite(want.psnrChroma) && Number.isFinite(got.psnrChroma)
+          ? got.psnrChroma - want.psnrChroma : 0;
+        const dDE = Number.isFinite(want.deltaE2000) && Number.isFinite(got.deltaE2000)
+          ? got.deltaE2000 - want.deltaE2000 : 0;
+        const missingMetric = (want.psnrRgb !== undefined && !Number.isFinite(got.psnrRgb)) ||
+          (want.psnrChroma !== undefined && !Number.isFinite(got.psnrChroma)) ||
+          (want.deltaE2000 !== undefined && !Number.isFinite(got.deltaE2000));
         const fail = dP < -TOLERANCE_DB || dE < -EDGE_TOLERANCE_DB ||
           dR > MAX_RINGING_GROWTH || got.sumError !== 0 || got.residual > MAX_RESIDUAL ||
-          dS < -MAX_SSIM_DROP;
+          dS < -MAX_SSIM_DROP || dRGB < -RGB_TOLERANCE_DB || dChroma < -CHROMA_TOLERANCE_DB ||
+          dDE > MAX_DELTA_E_GROWTH || missingMetric;
         if (fail) {
           failures++;
           console.log("FAIL " + key + "  dPSNR " + dP.toFixed(3) + "  dEdge " + dE.toFixed(3) +
             "  dSSIM " + dS.toFixed(4) + "  dRing " + dR.toFixed(3) +
+            (want.psnrRgb !== undefined ? "  dRGB " + dRGB.toFixed(3) : "") +
+            (want.psnrChroma !== undefined ? "  dChroma " + dChroma.toFixed(3) : "") +
+            (want.deltaE2000 !== undefined ? "  dDE " + dDE.toFixed(3) : "") +
             "  sumErr " + got.sumError + "  residual " + got.residual.toExponential(1));
         }
       }
+      const selected = new Set(SCALES);
       for (const key of Object.keys(base.cases)) {
-        if (!(key in results)) { console.log("FAIL MISSING " + key); failures++; }
+        const scalePart = key.split("@")[1];
+        const scale = scalePart ? Number(scalePart.split(":")[0].replace(/x$/, "")) : NaN;
+        if (selected.has(scale) && !(key in results)) { console.log("FAIL MISSING " + key); failures++; }
       }
       console.log(failures ? failures + " case(s) regressed" : "all " + checked + " cases within tolerance");
       if (failures) process.exitCode = 1;

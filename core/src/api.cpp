@@ -88,6 +88,9 @@ void quantize_exact(const double* blk, int s, double target, Sample* out) {
 #ifdef VICE_EXPERIMENT_QUANTIZER
   // E4: prefer the flattest in-block samples when spending the ±1 correction,
   // so an edge sample is less likely to be the one that changes. Sums stay exact.
+  // Verdict 2026-12 (24 Kodak, 2x/4x): REJECTED. PSNR -0.057 dB, SSIM -0.0012,
+  // ringing +0.034 levels/px vs the fractional-only greedy rule below; the
+  // E4 hook stays for experiments, product stays on largest-fractional donor.
   double stack_clamped[64];
   std::vector<double> heap_clamped;
   double* clamped = stack_clamped;
@@ -208,7 +211,7 @@ struct ChannelFit {
 };
 
 ChannelFit fit_channel(const std::vector<double>& lr, int w, int h, int scale,
-                       const double* clamp_lo_hi) {
+                       const double* clamp_lo_hi, bool preserve_sublevel = false) {
   ChannelFit fit;
   const size_t n_lr = static_cast<size_t>(w) * h;
   const double v0 = lr[0];
@@ -223,12 +226,13 @@ ChannelFit fit_channel(const std::vector<double>& lr, int w, int h, int scale,
   }
   const vice::DeblockParams deblock{kDeblockEta3, 0.5};
   if (scale == 4 || scale == 8) {
-    auto p = vice::reconstruct_progressive(lr, w, h, scale, VICE_ITERS, clamp_lo_hi, &deblock);
+    auto p = vice::reconstruct_progressive(lr, w, h, scale, VICE_ITERS, clamp_lo_hi, &deblock,
+                                           preserve_sublevel);
     for (const auto& st : p.stages) fit.worst = std::max(fit.worst, st.residual_vs_y);
     fit.x = std::move(p.final);
   } else {
     auto r = vice::reconstruct_ibp(lr, w, h, scale, VICE_ITERS, nullptr, clamp_lo_hi, &deblock,
-                                   /*apply_detail=*/true);
+                                   /*apply_detail=*/true, preserve_sublevel);
     fit.worst = r.residuals.back();
     fit.x = std::move(r.x);
   }
@@ -268,7 +272,7 @@ double upscale_channel(const std::vector<double>& lr, int w, int h, int scale,
 double upscale_channel_u16(const std::vector<double>& lr, const unsigned short* src,
                            int w, int h, int scale, unsigned short* out, int ow, int ch, int c,
                            const double* clamp_lo_hi) {
-  ChannelFit fit = fit_channel(lr, w, h, scale, clamp_lo_hi);
+  ChannelFit fit = fit_channel(lr, w, h, scale, clamp_lo_hi, /*preserve_sublevel=*/true);
   if (fit.constant) {
     const double v = std::round(std::max(0.0, std::min(65535.0, fit.value * 257.0)));
     const unsigned short b0 = (unsigned short)v;
@@ -693,7 +697,7 @@ vice_result vice_run(const vice_request* r) {
   unsigned applied = (unsigned)r->mode;
   if (r->mode == VICE_MODE_PSF) {
     if (tiled || staged || burst || d16) return out;
-    const int iters = r->iters <= 0 ? 24 : r->iters;
+    const int iters = r->iters <= 0 ? 16 : r->iters;
     const double eta2 = r->eta2 <= 0.0 ? 0.5 : r->eta2;
     rc = vice_upscale_psf(static_cast<const unsigned char*>(r->in), r->w, r->h, r->ch, r->scale,
                           static_cast<unsigned char*>(r->out), r->sigma, iters, eta2);
