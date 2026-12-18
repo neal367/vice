@@ -59,7 +59,7 @@ typedef enum vice_mode {
  * flags:  TILED selects the ranged (caller clamp range) shape, STAGED selects
  *         progressive staging, DEPTH16 selects 16-bit samples.
  * Unused fields are ignored; mode-specific parameters must be finite.
- * PSF: iters <= 0 selects 16, eta2 <= 0 selects 0.5.
+ * PSF: iters <= 0 selects 16, eta2 <= 0 selects 0.10.
  */
 typedef struct vice_request {
   const void* in;

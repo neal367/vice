@@ -28,8 +28,10 @@ thread_local double g_psf_residual = -1.0;
 // a single call with a huge sigma allocates a multi-megabyte kernel and loops
 // for minutes — a public ABI must not let one caller wedge a worker.
 constexpr double kMaxSigmaLr = 4.0;
-// Iteration cap for explicit callers; product default is 16 (measured equal to
-// 24 in oracle gain, better balanced sigma sensitivity, ~5.5x vs ~7.5x cost).
+// Iteration cap for explicit callers; product default is 16. With the shipped
+// eta2=0.10 on Kodak 2x, 24 passes adds +0.039 dB oracle gain at ~1.4x cost
+// (check-psf ITERS=24), so 16 stays the default; cost is guarded locally by
+// tools/eval/check-perf.mjs.
 constexpr int kMaxIters = 256;
 
 // Same overflow rule as the api.cpp entries: scaled dimensions and their

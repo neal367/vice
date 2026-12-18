@@ -246,6 +246,35 @@ int main() {
     CHECK(vice_upscale_progressive(in.data(), 8, 8, 3, 5, out.data()) == -1);
   }
 
+  // Progressive 8x on varying content: the tangent post-pass still leaves every
+  // 8x8 block exact, deterministic, and with a low forward residual.
+  {
+    const int w = 12, h = 10, s = 8, ch = 3, ow = w * s, oh = h * s;
+    std::vector<unsigned char> in((size_t)w * h * ch);
+    for (int y = 0; y < h; y++)
+      for (int x = 0; x < w; x++)
+        for (int c = 0; c < ch; c++)
+          in[((size_t)y * w + x) * ch + c] =
+              (unsigned char)((x * 29 + y * 43 + c * 71 + (x * y) % 37) & 255);
+    std::vector<unsigned char> out((size_t)ow * oh * ch), again(out.size());
+    CHECK(vice_upscale_progressive(in.data(), w, h, ch, s, out.data()) == 0);
+    CHECK(vice_last_residual() < 1e-5);
+    CHECK(vice_upscale_progressive(in.data(), w, h, ch, s, again.data()) == 0);
+    CHECK(out == again);
+    long worst = 0;
+    for (int by = 0; by < h; by++)
+      for (int bx = 0; bx < w; bx++)
+        for (int c = 0; c < ch; c++) {
+          long sum = 0;
+          for (int dy = 0; dy < s; dy++)
+            for (int dx = 0; dx < s; dx++)
+              sum += out[((size_t)(by * s + dy) * ow + bx * s + dx) * ch + c];
+          const long want = (long)s * s * in[((size_t)by * w + bx) * ch + c];
+          worst = std::max(worst, std::labs(sum - want));
+        }
+    CHECK(worst == 0);
+  }
+
   // Stage-4 adoption: vice_upscale at scale 4 stages 2→4 internally.
   // Constant input stays constant; block sums stay exact; residual gated.
   {
@@ -1470,14 +1499,14 @@ int main() {
       CHECK(std::fabs(vr.residual - vice_last_residual()) < 1e-12);
     }
 
-    // PSF: request defaults (iters 0, eta2 0) select 16/0.5 and equal the entry.
+    // PSF: request defaults (iters 0, eta2 0) select 16/0.10 and equal the entry.
     {
       std::vector<unsigned char> pa((size_t)w * 2 * h * 2 * ch), pb(pa.size());
       r.scale = 2; r.flags = 0; r.mode = VICE_MODE_PSF; r.sigma = 0.45; r.iters = 0; r.eta2 = 0.0;
       r.out = pa.data();
       vr = vice_run(&r);
       CHECK(vr.status == 0);
-      CHECK(vice_upscale_psf(in.data(), w, h, ch, 2, pb.data(), 0.45, 16, 0.5) == 0);
+      CHECK(vice_upscale_psf(in.data(), w, h, ch, 2, pb.data(), 0.45, 16, 0.1) == 0);
       CHECK(pa == pb);
       CHECK(std::fabs(vr.residual - vice_psf_last_residual()) < 1e-12);
     }

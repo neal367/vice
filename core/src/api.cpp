@@ -8,6 +8,7 @@
 #include "kernels.h"
 #include "noisy.h"
 #include "progressive.h"
+#include "psf.h"
 
 namespace {
 // Per-thread: the engine keeps no other mutable state, so making the residual
@@ -194,6 +195,117 @@ void quantize_channel_blocks(const std::vector<double>& x, int w, int h, int sca
               qblk[(size_t)dy * scale + dx];
     }
 }
+
+// 8-bit 8x post-pass: the null-space detail inside an 8x8 block has a scalar
+// calibration but its orientation/ringing is still error-prone. A short
+// two-pass average along the LR structure-tensor tangent, weighted by
+// coherence, removes across-edge ringing while preserving along-edge detail.
+// It runs on the exact integer output and re-pins block sums through the same
+// quantiser, so the exact-sum contract holds. Support is local (LR 3x3 plus a
+// few HR pixels), so tiled and whole-image runs stay bit-exact. Measured on
+// Kodak + held-out Set5/Set14 8x (see tools/eval/README.md).
+void tangent_smooth_channel_8x(const std::vector<double>& lr, int w, int h,
+                               unsigned char* out, int ow, int ch, int c) {
+  constexpr int s = 8;
+  constexpr double kTangentLr = 0.375;
+  constexpr double kTangentCohPow = 1.5;
+  constexpr int kTangentPasses = 2;
+  const int hw = w * s, hh = h * s;
+  const size_t n = static_cast<size_t>(hw) * hh;
+  std::vector<unsigned char> plane(n), next(n);
+  for (int y = 0; y < hh; y++)
+    for (int x = 0; x < hw; x++)
+      plane[static_cast<size_t>(y) * hw + x] =
+          out[(static_cast<size_t>(y) * ow + x) * ch + c];
+
+  auto at = [&](int xx, int yy) {
+    xx = xx < 0 ? 0 : xx >= w ? w - 1 : xx;
+    yy = yy < 0 ? 0 : yy >= h ? h - 1 : yy;
+    return lr[static_cast<size_t>(yy) * w + xx];
+  };
+  const size_t n_lr = static_cast<size_t>(w) * h;
+  std::vector<double> tx(n_lr), ty(n_lr), coh(n_lr);
+  for (int by = 0; by < h; by++) {
+    for (int bx = 0; bx < w; bx++) {
+      double sxx = 0.0, sxy = 0.0, syy = 0.0;
+      for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+          const int xx = bx + dx, yy = by + dy;
+          const double gx = (at(xx + 1, yy) - at(xx - 1, yy)) * 0.5;
+          const double gy = (at(xx, yy + 1) - at(xx, yy - 1)) * 0.5;
+          sxx += gx * gx;
+          sxy += gx * gy;
+          syy += gy * gy;
+        }
+      }
+      const double tr = sxx + syy;
+      const double det = sxx * syy - sxy * sxy;
+      const double disc = std::sqrt(std::max(0.0, tr * tr - 4.0 * det));
+      const double cc = tr > 1e-12 ? disc / tr : 0.0;
+      const double th = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+      const size_t i = static_cast<size_t>(by) * w + bx;
+      tx[i] = -std::sin(th);
+      ty[i] = std::cos(th);
+      coh[i] = cc;
+    }
+  }
+  const double off = kTangentLr * s;
+  auto clamp_i = [](int i, int nn) { return i < 0 ? 0 : i >= nn ? nn - 1 : i; };
+  auto sample = [&](const std::vector<unsigned char>& p, double fx, double fy) {
+    const int ix = static_cast<int>(std::floor(fx));
+    const double ax = fx - ix;
+    const int iy = static_cast<int>(std::floor(fy));
+    const double ay = fy - iy;
+    const int x0 = clamp_i(ix, hw), x1 = clamp_i(ix + 1, hw);
+    const int y0 = clamp_i(iy, hh), y1 = clamp_i(iy + 1, hh);
+    const double a = p[static_cast<size_t>(y0) * hw + x0];
+    const double b = p[static_cast<size_t>(y0) * hw + x1];
+    const double cc = p[static_cast<size_t>(y1) * hw + x0];
+    const double d = p[static_cast<size_t>(y1) * hw + x1];
+    return (a * (1.0 - ax) + b * ax) * (1.0 - ay) + (cc * (1.0 - ax) + d * ax) * ay;
+  };
+  for (int pass = 0; pass < kTangentPasses; pass++) {
+    for (int by = 0; by < h; by++) {
+      for (int bx = 0; bx < w; bx++) {
+        const size_t bi = static_cast<size_t>(by) * w + bx;
+        const double alpha = coh[bi] > 0.0 ? std::pow(coh[bi], kTangentCohPow) : 0.0;
+        double vals[64];
+        for (int dy = 0; dy < s; dy++) {
+          const int y = by * s + dy;
+          for (int dx = 0; dx < s; dx++) {
+            const int xp = bx * s + dx;
+            const double v = plane[static_cast<size_t>(y) * hw + xp];
+            double outv = v;
+            if (alpha > 0.0) {
+              const double a = sample(plane, xp - off * tx[bi], y - off * ty[bi]);
+              const double b = sample(plane, xp + off * tx[bi], y + off * ty[bi]);
+              outv = v + alpha * (0.5 * (a + b) - v);
+            }
+            vals[dy * s + dx] = outv;
+          }
+        }
+        // Restore the block mean before the ±1 quantizer: the tangent samples
+        // can cross into a neighbouring LR block, and a large mean drift would
+        // make the exact sum correction O(drift) per block (measured minutes on
+        // a noise pattern) instead of O(round-off).
+        double mean = 0.0;
+        for (int k = 0; k < s * s; k++) mean += vals[k];
+        mean = mean / (s * s) - lr[bi];
+        for (int k = 0; k < s * s; k++) vals[k] -= mean;
+        unsigned char q8[64];
+        quantize_exact<unsigned char, 255>(vals, s, static_cast<double>(s * s) * lr[bi], q8);
+        for (int dy = 0; dy < s; dy++)
+          for (int dx = 0; dx < s; dx++)
+            next[static_cast<size_t>(by * s + dy) * hw + bx * s + dx] = q8[dy * s + dx];
+      }
+    }
+    plane.swap(next);
+  }
+  for (int y = 0; y < hh; y++)
+    for (int x = 0; x < hw; x++)
+      out[(static_cast<size_t>(y) * ow + x) * ch + c] =
+          plane[static_cast<size_t>(y) * hw + x];
+}
 }  // namespace
 
 unsigned vice_abi_version(void) { return VICE_ABI_VERSION; }
@@ -261,6 +373,7 @@ double upscale_channel(const std::vector<double>& lr, int w, int h, int scale,
   quantize_channel_blocks<unsigned char, 255>(
       fit.x, w, h, scale, ow, ch, c, [](double v) { return v; },
       [&](int by, int bx) { return static_cast<double>(s2) * lr[(size_t)by * w + bx]; }, out);
+  if (scale == 8) tangent_smooth_channel_8x(lr, w, h, out, ow, ch, c);
   return fit.worst;
 }
 
@@ -698,7 +811,7 @@ vice_result vice_run(const vice_request* r) {
   if (r->mode == VICE_MODE_PSF) {
     if (tiled || staged || burst || d16) return out;
     const int iters = r->iters <= 0 ? 16 : r->iters;
-    const double eta2 = r->eta2 <= 0.0 ? 0.5 : r->eta2;
+    const double eta2 = r->eta2 <= 0.0 ? vice::PSF_ETA2_DEFAULT : r->eta2;
     rc = vice_upscale_psf(static_cast<const unsigned char*>(r->in), r->w, r->h, r->ch, r->scale,
                           static_cast<unsigned char*>(r->out), r->sigma, iters, eta2);
     if (rc == 0) out.residual = vice_psf_last_residual();

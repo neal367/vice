@@ -213,11 +213,16 @@ export async function upscaleImage(
   }
 }
 
+// R_edge overshoot penalty for the PSF path. Its forward model already
+// constrains edges, so the box path's 0.50 biases deconvolution; 0.10 matches
+// PSF_ETA2_DEFAULT in core/src/psf.h (see tools/eval/check-psf.mjs).
+const PSF_ETA2 = 0.1;
+
 /**
  * Opt-in PSF-aware reconstruction (H11). The caller DECLARES lens softness in
  * LR pixels; it cannot be inferred from the residual. This path deliberately
- * waives exact block sums (no box projection) and costs ~7x the default loop,
- * so it is capped to modest inputs and never auto-armed.
+ * waives exact block sums (no box projection) and costs ~3–4× the default loop
+ * at 2× (~4–4.5× at 4×), so it is capped to modest inputs and never auto-armed.
  */
 export async function upscaleImagePsf(
   input: Uint8ClampedArray,
@@ -249,7 +254,7 @@ export async function upscaleImagePsf(
   }
   try {
     c.HEAPU8.set(input, pin);
-    const rc = c._vice_upscale_psf(pin, w, h, 4, scale, pout, sigma, iters, 0.5);
+    const rc = c._vice_upscale_psf(pin, w, h, 4, scale, pout, sigma, iters, PSF_ETA2);
     if (rc !== 0) throw new Error(`vice_upscale_psf failed: ${rc}`);
     const data = new Uint8ClampedArray(ow * oh * 4);
     data.set(c.HEAPU8.subarray(pout, pout + ow * oh * 4));

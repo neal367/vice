@@ -7,8 +7,11 @@ namespace vice {
 // Structured regularization port (research/ref/regularization.ts).
 // R_freq = alias-weighted Laplacian energy, R_edge = edge-weighted local
 // overshoot. Explicit projected-gradient step inside the IBP loop.
-// Product default: R_edge-only (ETA1=0, ETA2=0.50) — measured on the Kodak
-// corpus, see the retune note below; R_freq is content-dependent, reference-only.
+// Box/noisy path default: R_edge-only (ETA1=0, ETA2=0.50) — measured on the
+// Kodak corpus, see the retune note below; R_freq is content-dependent,
+// reference-only. The opt-in PSF path uses its own smaller penalty
+// (PSF_ETA2_DEFAULT=0.10 in psf.h) because its forward model already constrains
+// edge overshoot.
 
 // Stability-bounded fixed steps: worst-case single-pass move stays to a few
 // levels; smooth content moves <0.5 levels (tested).

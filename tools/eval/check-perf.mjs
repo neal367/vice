@@ -20,7 +20,8 @@ const DIR = corpusDir(HERE, "kodak");
 const WASM = path.join(HERE, "../../web/public/wasm/core.js");
 const SIGMA = 0.45;
 const ITERS = 16;
-const ETA2 = 0.5;
+// Matches PSF_ETA2_DEFAULT (core/src/psf.h) and web/lib/engine.ts.
+const ETA2 = 0.1;
 const NIMG = Math.max(1, Number(process.env.NIMG || 4));
 const NIMG4 = Math.max(1, Number(process.env.NIMG4 || 2));
 const REPS = Math.max(1, Number(process.env.REPS || 2));

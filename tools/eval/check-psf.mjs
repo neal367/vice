@@ -10,8 +10,9 @@
 // other SCALE values use the lighter positive-gain/no-regression bar).
 // Nothing is auto-armed and no baseline is written (acceptance gate).
 //
+// Shipped eta2 default is 0.10 (PSF_ETA2_DEFAULT; override with ETA2).
 //   node tools/eval/check-psf.mjs
-//   NIMG=12 SCALE=4 SIGMA=0.45 ITERS=16 node tools/eval/check-psf.mjs
+//   NIMG=12 SCALE=4 SIGMA=0.45 ITERS=16 ETA2=0.1 node tools/eval/check-psf.mjs
 
 import fs from "node:fs";
 import path from "node:path";
@@ -27,6 +28,8 @@ const NIMG = Number(process.env.NIMG || 24);
 const SIGMA = Number(process.env.SIGMA || 0.45);
 const ITERS = Number(process.env.ITERS || 16);
 const SCALE = Number(process.env.SCALE || 2);
+// Matches PSF_ETA2_DEFAULT (core/src/psf.h) and web/lib/engine.ts.
+const ETA2 = Number(process.env.ETA2 ?? 0.1);
 
 const core = await (await import(pathToFileURL(WASM).href)).default();
 if (core._vice_abi_version() !== 12) {
@@ -45,7 +48,7 @@ function run(inBytes, w, h, ch, psf, sigma) {
   core.HEAPU8.set(inBytes, pin);
   const t0 = performance.now();
   const rc = psf
-    ? core._vice_upscale_psf(pin, w, h, ch, SCALE, pout, sigma, ITERS, 0.5)
+    ? core._vice_upscale_psf(pin, w, h, ch, SCALE, pout, sigma, ITERS, ETA2)
     : SCALE === 8
       ? core._vice_upscale_progressive(pin, w, h, ch, SCALE, pout)
       : core._vice_upscale(pin, w, h, ch, SCALE, pout);
@@ -91,7 +94,7 @@ const highGain = mean((r) => r.highSigma) - base;
 const worst = Math.min(...rows.map((r) => r.oracle - r.base));
 const ratio = mean((r) => r.msOracle / r.msBase);
 
-console.log(`PSF acceptance, ${rows.length} images, ${SCALE}x, sigma ${SIGMA} LR px, ${ITERS} iters`);
+console.log(`PSF acceptance, ${rows.length} images, ${SCALE}x, sigma ${SIGMA} LR px, ${ITERS} iters, eta2 ${ETA2}`);
 console.log(`  exact-sum path ${base.toFixed(2)} dB | psf oracle ${oracle.toFixed(2)} dB | gain +${gain.toFixed(3)} dB`);
 console.log(`  sigma -0.15 gain ${lowGain >= 0 ? "+" : ""}${lowGain.toFixed(3)} | sigma +0.15 gain ${highGain >= 0 ? "+" : ""}${highGain.toFixed(3)}`);
 console.log(`  worst per-image gain ${worst >= 0 ? "+" : ""}${worst.toFixed(3)} | time ratio ${ratio.toFixed(2)}x`);
@@ -100,8 +103,8 @@ let failed = false;
 const lowHigh = Math.min(lowGain, highGain);
 // Primary 2x acceptance contract. Other scales validated with a slightly lower
 // bar: PSF must still help and mis-declared sigma must not regress; sensitivity
-// % is reported rather than requiring half-oracle at every scale (4x measures
-// +0.338 dB oracle, +0.248/+0.116 at sigma +/-0.15).
+// % is reported rather than requiring half-oracle at every scale (4x on 6
+// Kodak images measures +0.506 dB oracle, +0.305/+0.327 at sigma +/-0.15).
 if (SCALE === 2) {
   if (!(gain >= 0.25)) { console.error("FAIL declared-sigma gain < 0.25 dB"); failed = true; }
   if (lowHigh < 0.5 * gain) {

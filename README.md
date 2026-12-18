@@ -53,10 +53,13 @@ node tools/eval/bench-photos.mjs --scales 2,4 --baselines
 | 4× | **25.81 dB** | 25.56 | 25.55 | 25.52 |
 
 The same refreshed baseline includes 3× (`27.51 dB`, ringing `0.099`) and
-**8×** (`23.53 dB`, ringing `1.495 levels/px`); `bun run bench:photos:8x` gates
-it. The 8× gap is the next quality frontier, not a tunable knob: scale-specific
-detail strength/guard/expansion, η₂, extra passes, kernel footprints and
-inside-block frequency damping were neutral or worse.
+**8×** (`23.58 dB`, ringing `1.465 levels/px`); `bun run bench:photos:8x` gates
+it. The 8× gap remains predictive-prior-limited, but a coherence-weighted
+tangent-smoothing post-pass now adds **+0.055 dB** on Kodak and **+0.163 /
++0.086 dB** on held-out Set5/Set14 with lower ringing. Scale-specific scalar
+strengths, extra passes, kernel footprints, inside-block frequency damping,
+nonlocal detail averaging and directional 4×→8× initialisers were neutral or
+worse.
 
 The gain over the best fixed kernel is **+0.30 dB at 2× and +0.25 dB at 4×**.
 That is the honest state of the current detail prior: the IBP loop adds ~0.2 dB
@@ -73,11 +76,11 @@ fetch first with `bun run fetch:sets`):
 
 | Corpus | Images | Mean PSNR (2×/3×/4×) | 8× PSNR | Ringing (2×/3×/4×) |
 |---|---:|---:|---:|---:|
-| Set5 | 5 | 30.98 dB | 23.77 dB | 0.138 |
-| Set14 | 14 | 27.47 dB | 22.12 dB | 0.141 |
+| Set5 | 5 | 30.98 dB | 23.94 dB | 0.138 |
+| Set14 | 14 | 27.47 dB | 22.21 dB | 0.141 |
 
 `bun run bench:photos:sets:8x` gates the 8× held-out cases against the same
-files; the 8× gap is the same predictive-prior limit seen on Kodak.
+files; the 8× gain over the old prior holds on both held-out sets.
 
 Corpora are verified against tracked/fetched manifests (byte count + SHA-256)
 before measuring: Kodak against `tools/eval/manifests/kodak.json`, downloaded
@@ -148,6 +151,12 @@ Lanczos-3 init
 
 - **Scales 2×/3×** run single-stage. **4× stages 2→4**; **8× chains 2→4→8**,
   each stage projecting against the original observation.
+- **8× tangent smoothing (8-bit path).** After the exact quantizer, a two-pass
+  coherence-weighted average along the LR structure-tensor tangent re-pins each
+  8×8 block through the same quantizer. It adds **+0.055 dB** on 24 Kodak
+  images, **+0.163 dB** on Set5 and **+0.086 dB** on Set14, with edge PSNR and
+  SSIM up, ringing down, no image regressing more than 0.011 dB, and exact
+  block sums preserved.
 - **16-bit I/O (ABI v6).** `vice_upscale_u16` takes and returns unsigned 16-bit
   samples and enforces exact block sums at 16-bit granularity. The engine works
   in 0–255 level units (`sample / 257`, exact since 65535 = 255 × 257), so no
@@ -169,17 +178,22 @@ Lanczos-3 init
   frames use the tiled noisy entry and stitch bit-exactly. Results carry a
   **sums waived** badge.
 - **Softness correction (opt-in, PSF path).** For a declared lens blur, the
-  engine reconstructs against a Gaussian PSF instead of a box: **+0.87 dB** at
+  engine reconstructs against a Gaussian PSF instead of a box: **+1.14 dB** at
   σ=0.45 LR px / 16 passes on 24 Kodak images, with ±0.15 sigma mis-declaration
-  still +0.56/+0.58 dB and every image improving by ≥0.52 dB. It costs ~3.3×
-  more time at 2× (~4.2× at 4×), is capped at ≤512 px in the studio, and is
-  never auto-armed. Sums are explicitly waived. 16 passes match 24's oracle
-  gain within 0.002 dB while cutting cost from ~7.5×; the Gaussian blur now
-  runs row-major with f64x2 columns (bit-identical output), down from ~5×/6.5×.
-  At 4× the gain is smaller (+0.36 dB, sigma ±0.15
-  +0.25/+0.18 dB) and still positive on both sides. At 8× it collapses
-  (+0.06 dB on a 2-image probe; over-declared σ goes −0.09 dB), so the studio
-  keeps PSF restricted to 2×–4×.
+  still +0.63/+0.88 dB and every image improving by ≥0.76 dB (held-out
+  Set5/Set14 at 2×/3×/4×: mean +0.73 to +1.65 dB, worst image +0.32 dB). The
+  PSF path uses a smaller edge-overshoot penalty than the box path (`eta2` 0.10
+  vs 0.50): its forward model already constrains edges, so 0.50 biased the
+  deconvolution; 0.10 keeps nearly all of `eta2=0`'s gain without the 2×
+  ringing increase. It costs ~3–4× more time at 2× (~4–4.5× at 4×), is capped
+  at ≤512 px in the studio, and is never auto-armed. Sums are explicitly
+  waived. 16 passes gives +1.141 dB vs +1.180 dB at 24 passes (+0.039 dB for
+  ~1.4× cost), so 16 stays the default; the Gaussian blur now runs row-major
+  with f64x2 columns (bit-identical output), down from ~5×/6.5×.
+  At 4× the gain is smaller (+0.51 dB, sigma ±0.15 +0.31/+0.33 dB) and still
+  positive on both sides. At 8× it is small and brittle (+0.15 dB on a
+  2-image probe; over-declared σ goes −0.04 dB), so the studio keeps PSF
+  restricted to 2×–4×.
 - **Burst fusion.** Multi-frame sub-pixel registration with confidence gating,
   up to 8 low-light/burst captures.
 - **JPEG/block awareness (H10)** is implemented and gated but retired from the

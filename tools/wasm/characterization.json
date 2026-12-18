@@ -16,7 +16,7 @@
   },
   "progressive-8x-rgb": {
     "rc": 0,
-    "hash": "10e0ab14ec574eb52b195dd729592a44",
+    "hash": "26781b0cff490e61084b112444eec41c",
     "residual": 0
   },
   "ranged-2x-tile": {
@@ -26,7 +26,7 @@
   },
   "ranged-progressive-8x-tile": {
     "rc": 0,
-    "hash": "b8a94ccf4917f3bde2df5e42e23e13ee",
+    "hash": "d12c09f57ff05cd671d93dfb1b1eb5fe",
     "residual": 0
   },
   "u16-2x-rgb": {

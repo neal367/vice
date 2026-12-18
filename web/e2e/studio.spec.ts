@@ -836,8 +836,8 @@ test("opt-in softness reconstructs with sums explicitly waived", async ({ page }
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto("/");
-  // PSF mode is deliberately capped to <=512px inputs (7x cost); use a small
-  // synthetic image instead of the 768x512 photo fixture.
+  // PSF mode is deliberately capped to <=512px inputs (~3-4x cost at 2x); use
+  // a small synthetic image instead of the 768x512 photo fixture.
   await page.locator('input[type="file"]').first().setInputFiles({
     name: "soft.bmp",
     mimeType: "image/bmp",
