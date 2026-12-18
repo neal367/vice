@@ -21,10 +21,15 @@
     "bench:native": "node tools/eval/bench-native.mjs",
     "bench:photos": "node tools/eval/bench-photos.mjs",
     "bench:photos:8x": "node tools/eval/bench-photos.mjs --scales 8",
+    "bench:photos:sets": "node tools/eval/bench-photos.mjs --corpus set5,set14",
+    "bench:photos:sets:8x": "node tools/eval/bench-photos.mjs --corpus set5,set14 --scales 8",
     "bench:photos:update": "node tools/eval/bench-photos.mjs --update --verbose",
+    "fetch:sets": "node tools/eval/fetch-sets.mjs --sets set5,set14",
+    "check:corpus": "node tools/eval/verify-corpus.mjs",
     "check:16bit": "node tools/eval/check-16bit.mjs",
     "check:png16": "bun tools/eval/check-png16.mjs",
     "check:noise": "bun tools/eval/check-noise.mjs",
-    "check:psf": "node tools/eval/check-psf.mjs"
+    "check:psf": "node tools/eval/check-psf.mjs",
+    "check:perf": "node tools/eval/check-perf.mjs"
   }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ISO -> noise calibration for the opt-in noise path.
 //
-//   bun tools/eval/calibrate-iso.mjs <folder-of-jpegs>
+//   bun tools/eval/calibrate-iso.mjs <folder-of-jpegs> [--json REPORT.json]
 //   bun tools/eval/calibrate-iso.mjs --selftest
 //
 // Reads the EXIF ISO of each file, estimates the noise sigma actually present in
@@ -19,8 +19,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
+import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { readIsoFromFile } from "../../web/lib/exif.ts";
+
+// Optional zero-install decode fallback: the web workspace already depends on
+// sharp (Next image pipeline), so JPEG calibration works even when ffmpeg is
+// not on PATH. ffmpeg/ffprobe remain the primary path when present.
+let sharp = null;
+try {
+  sharp = createRequire(import.meta.url)("../../web/node_modules/sharp");
+} catch {
+  sharp = null;
+}
 
 // --- minimal JPEG/RGB path: decode through ffmpeg (available in this repo's
 // tooling) rather than shipping a JPEG decoder. ---------------------------------
@@ -55,13 +66,25 @@ function hasTool(name) {
 }
 function requireTools() {
   const missing = TOOLS.filter((t) => !hasTool(t));
-  if (missing.length) {
+  if (missing.length && !sharp) {
     console.error(
-      "calibrate-iso needs " + missing.join(" and ") + " on PATH (JPEG decode/probe). " +
-        "Install it, or run --selftest for the synthetic estimator check.",
+      "calibrate-iso needs " + missing.join(" and ") + " on PATH (JPEG decode/probe), " +
+        "or the web workspace's sharp install (run `bun install` in web/). " +
+        "Run --selftest for the synthetic estimator check.",
     );
     process.exit(2);
   }
+}
+
+async function decodeGray(file) {
+  if (TOOLS.every(hasTool)) return { gray: decodeToRgb(file), ...dims(file) };
+  if (sharp) {
+    const { data, info } = await sharp(file).greyscale().raw().toBuffer({ resolveWithObject: true });
+    if (info.channels !== 1) throw new Error("sharp returned " + info.channels + " channels");
+    return { gray: data, w: info.width, h: info.height };
+  }
+  requireTools();
+  throw new Error("no decoder available");
 }
 
 function sigmaInFlatRegions(gray, w, h, block = 16) {
@@ -98,8 +121,7 @@ function sigmaInFlatRegions(gray, w, h, block = 16) {
 }
 
 async function analyse(file) {
-  const { w, h } = dims(file);
-  const gray = decodeToRgb(file);
+  const { gray, w, h } = await decodeGray(file);
   if (gray.length < w * h) return null;
   const sigma = sigmaInFlatRegions(gray, w, h);
   const iso = (await readIsoFromFile(new File([fs.readFileSync(file)], path.basename(file))))?.iso ?? null;
@@ -147,11 +169,11 @@ function pngFromGray(px, w, h) {
   ]);
 }
 
-function selftest() {
+async function selftest() {
   console.log("selftest: estimator bias on synthetic frames at known sigma");
-  const withJpeg = TOOLS.every(hasTool);
+  const withJpeg = TOOLS.every(hasTool) || !!sharp;
   console.log("  sigma   measured(JPEG q=90)   measured(lossless)");
-  if (!withJpeg) console.log("  (ffmpeg/ffprobe not found: JPEG column skipped, lossless still checked)");
+  if (!withJpeg) console.log("  (ffmpeg/ffprobe and sharp not found: JPEG column skipped, lossless still checked)");
   const W = 512, H = 512;
   let failed = false;
   for (const sigma of [2, 4, 8, 16]) {
@@ -173,9 +195,15 @@ function selftest() {
     if (withJpeg) {
       const png = path.join(os.tmpdir(), "vice-calib-sel.png");
       const jpg = path.join(os.tmpdir(), "vice-calib-sel.jpg");
-      fs.writeFileSync(png, pngFromGray(px, W, H));
-      execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", png, "-q:v", "3", jpg]);
-      jpeg = sigmaInFlatRegions(decodeToRgb(jpg), W, H);
+      if (TOOLS.every(hasTool)) {
+        fs.writeFileSync(png, pngFromGray(px, W, H));
+        execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", png, "-q:v", "3", jpg]);
+        jpeg = sigmaInFlatRegions(decodeToRgb(jpg), W, H);
+      } else {
+        const buf = await sharp(Buffer.from(pngFromGray(px, W, H))).jpeg({ quality: 90 }).toBuffer();
+        const { data, info } = await sharp(buf).greyscale().raw().toBuffer({ resolveWithObject: true });
+        jpeg = sigmaInFlatRegions(data, info.width, info.height);
+      }
     }
     console.log(
       "  " + String(sigma).padEnd(7) +
@@ -189,9 +217,20 @@ function selftest() {
   }
 }
 
-const arg = process.argv[2];
+const cliArgs = process.argv.slice(2);
+let jsonOut = null;
+const jsonFlag = cliArgs.indexOf("--json");
+if (jsonFlag >= 0) {
+  jsonOut = cliArgs[jsonFlag + 1];
+  if (!jsonOut) {
+    console.error("--json needs a path");
+    process.exit(2);
+  }
+  cliArgs.splice(jsonFlag, 2);
+}
+const arg = cliArgs[0];
 if (!arg || arg === "--selftest") {
-  selftest();
+  await selftest();
   process.exit(0);
 }
 requireTools();
@@ -214,14 +253,28 @@ if (rows.length === 0) {
   console.error("no ISO-tagged files produced a sigma estimate");
   process.exit(1);
 }
-console.log("file".padEnd(34) + "ISO".padStart(7) + "sigma".padStart(9) + "  k = sigma/sqrt(ISO/100)");
+console.log("file".padEnd(40) + "ISO".padStart(7) + "sigma".padStart(9) + "  k = sigma/sqrt(ISO/100)");
 const ks = [];
+const samples = [];
 for (const r of rows) {
   const k = r.sigma / Math.sqrt(r.iso / 100);
   ks.push(k);
-  console.log(r.f.slice(0, 33).padEnd(34) + String(r.iso).padStart(7) + r.sigma.toFixed(2).padStart(9) + k.toFixed(2).padStart(10));
+  samples.push({ file: r.f, iso: r.iso, sigma: r.sigma, k, w: r.w, h: r.h });
+  console.log(r.f.padEnd(40) + String(r.iso).padStart(7) + r.sigma.toFixed(2).padStart(9) + k.toFixed(2).padStart(10));
 }
 ks.sort((a, b) => a - b);
 const median = ks[Math.floor(ks.length / 2)];
-console.log("\n  n=" + ks.length + "  median k=" + median.toFixed(2) + "  (shipped constant: 0.90)");
+console.log("\n  n=" + ks.length + "  median k=" + median.toFixed(2) + "  (shipped constant: 0.20)");
 console.log("  eps = 0.5 * sigma = " + (0.5 * median).toFixed(2) + " * sqrt(ISO/100)");
+if (jsonOut) {
+  const outPath = path.resolve(jsonOut);
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  fs.writeFileSync(outPath, JSON.stringify({
+    tool: "tools/eval/calibrate-iso.mjs",
+    estimator: "MAD of 4-neighbour laplacian over quietest 10% blocks * 1/2.5",
+    samples,
+    median_k: Number(median.toFixed(4)),
+    eps_coefficient: Number((0.5 * median).toFixed(4)),
+  }, null, 2) + "\n");
+  console.log("calibration report written: " + path.relative(process.cwd(), outPath));
+}

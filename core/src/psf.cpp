@@ -7,6 +7,9 @@
 #include <climits>
 #include <cmath>
 #include <vector>
+#if defined(__wasm_simd128__)
+#include <wasm_simd128.h>
+#endif
 
 #include "forward.h"
 #include "kernels.h"
@@ -61,30 +64,84 @@ BlurPlan make_blur_plan(double sigma) {
   return p;
 }
 
+// Separable Gaussian. Keeps the original t=-r..r accumulation order per output
+// (bit-identical), while processing output columns in f64x2 pairs and keeping
+// each tap's loads contiguous. The old loop did a clamped scalar tap loop per
+// output pixel; the PSF path re-runs this 2*iters times per channel.
 void blur_hr(BlurPlan& p, const std::vector<double>& in, int w, int h,
              std::vector<double>& out) {
   if (p.r < 0) { out = in; return; }
   const int r = p.r;
-  if (p.tmp.size() != in.size()) p.tmp.resize(in.size());
-  for (int y = 0; y < h; y++)
-    for (int x = 0; x < w; x++) {
+  const int taps = 2 * r + 1;
+  const size_t n = in.size();
+  if (p.tmp.size() != n) p.tmp.resize(n);
+
+  // Horizontal pass: tmp = in * k, clamped edges.
+  const int safeLo = std::min(w, r);
+  const int safeHi = std::max(safeLo, w - r);
+  for (int y = 0; y < h; y++) {
+    const double* src = in.data() + static_cast<size_t>(y) * w;
+    double* dst = p.tmp.data() + static_cast<size_t>(y) * w;
+    for (int x = 0; x < safeLo; x++) {
       double acc = 0.0;
-      for (int t = -r; t <= r; t++) {
-        const int xx = std::min(w - 1, std::max(0, x + t));
-        acc += in[static_cast<size_t>(y) * w + xx] * p.k[static_cast<size_t>(t + r)];
-      }
-      p.tmp[static_cast<size_t>(y) * w + x] = acc;
+      for (int ti = 0; ti < taps; ti++)
+        acc += src[std::min(w - 1, std::max(0, x + ti - r))] * p.k[static_cast<size_t>(ti)];
+      dst[x] = acc;
     }
-  out.resize(in.size());
-  for (int y = 0; y < h; y++)
-    for (int x = 0; x < w; x++) {
+    int x = safeLo;
+#if defined(__wasm_simd128__)
+    for (; x + 2 <= safeHi; x += 2) {
+      v128_t acc = wasm_f64x2_splat(0.0);
+      for (int ti = 0; ti < taps; ti++) {
+        const int t = ti - r;
+        acc = wasm_f64x2_add(acc, wasm_f64x2_mul(wasm_v128_load(src + x + t),
+                                                 wasm_f64x2_splat(p.k[static_cast<size_t>(ti)])));
+      }
+      wasm_v128_store(dst + x, acc);
+    }
+#endif
+    for (; x < safeHi; x++) {
       double acc = 0.0;
-      for (int t = -r; t <= r; t++) {
-        const int yy = std::min(h - 1, std::max(0, y + t));
-        acc += p.tmp[static_cast<size_t>(yy) * w + x] * p.k[static_cast<size_t>(t + r)];
-      }
-      out[static_cast<size_t>(y) * w + x] = acc;
+      for (int ti = 0; ti < taps; ti++)
+        acc += src[std::min(w - 1, std::max(0, x + ti - r))] * p.k[static_cast<size_t>(ti)];
+      dst[x] = acc;
     }
+    for (int xx = safeHi; xx < w; xx++) {
+      double acc = 0.0;
+      for (int ti = 0; ti < taps; ti++)
+        acc += src[std::min(w - 1, std::max(0, xx + ti - r))] * p.k[static_cast<size_t>(ti)];
+      dst[xx] = acc;
+    }
+  }
+
+  // Vertical pass: out = tmp * k, clamped edges.
+  out.resize(n);
+  std::vector<int> rowOff(static_cast<size_t>(taps));
+  for (int y = 0; y < h; y++) {
+    for (int ti = 0; ti < taps; ti++)
+      rowOff[static_cast<size_t>(ti)] =
+          std::min(h - 1, std::max(0, y + ti - r)) * w;
+    double* row = out.data() + static_cast<size_t>(y) * w;
+    int x = 0;
+#if defined(__wasm_simd128__)
+    for (; x + 2 <= w; x += 2) {
+      v128_t acc = wasm_f64x2_splat(0.0);
+      for (int ti = 0; ti < taps; ti++) {
+        acc = wasm_f64x2_add(acc,
+            wasm_f64x2_mul(wasm_v128_load(p.tmp.data() + rowOff[static_cast<size_t>(ti)] + x),
+                           wasm_f64x2_splat(p.k[static_cast<size_t>(ti)])));
+      }
+      wasm_v128_store(row + x, acc);
+    }
+#endif
+    for (; x < w; x++) {
+      double acc = 0.0;
+      for (int ti = 0; ti < taps; ti++)
+        acc += p.tmp[static_cast<size_t>(rowOff[static_cast<size_t>(ti)]) + x] *
+               p.k[static_cast<size_t>(ti)];
+      row[x] = acc;
+    }
+  }
 }
 
 // Adjoint of the forward Gaussian blur + box decimation. The residual lives on

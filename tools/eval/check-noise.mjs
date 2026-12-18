@@ -192,11 +192,17 @@ const exifOk = [800, 100, 3200].every((iso) => parseExifIso(tiffWithIso(iso)) ==
 const exifBeOk = [640, 1600, 6400].every((iso) => parseExifIso(tiffWithIsoBE(iso)) === iso);
 const mappingOk =
   epsFromIso(100) > 0 && epsFromIso(800) > epsFromIso(100) && epsFromIso(12800) <= 24 && epsFromIso(0) === 0;
+// Calibrated on 12 real ISO-tagged camera JPEGs: k = 0.20 (see
+// manifests/iso-calibration.json), so eps = 0.10 * sqrt(ISO/100).
+const calibratedOk =
+  Math.abs(epsFromIso(100) - 0.10) < 1e-9 &&
+  Math.abs(epsFromIso(3200) - 0.10 * Math.sqrt(32)) < 1e-9;
 
 const checks = [
   ["EXIF ISO parses from a TIFF block", exifOk],
   ["EXIF ISO parses from a big-endian TIFF block", exifBeOk],
   ["ISO -> eps is monotone and bounded", mappingOk],
+  ["ISO -> eps matches calibrated k=0.20", calibratedOk],
   ["default path still honours exact block sums", exactSumError === 0],
   ["enabling the mode on clean input (eps=0) differs by < 0.10 dB", summary.cleanCost0 > -0.10],
   ["noisy input gains > 0.10 dB", summary.noisyGain > 0.10],

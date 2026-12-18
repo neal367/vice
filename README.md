@@ -65,6 +65,25 @@ The figures above are from the documented r0k.us Kodak files; the previous
 table had two stale rows (`kodim04`, `kodim23`) that did not match that
 download, so absolute means shifted when the baselines were refreshed.
 
+### Held-out checks
+
+Kodak alone can hide overfitting. The standard Set5/Set14 sets use the same box
+protocol and are gated with tracked baselines (`bun run bench:photos:sets`;
+fetch first with `bun run fetch:sets`):
+
+| Corpus | Images | Mean PSNR (2×/3×/4×) | 8× PSNR | Ringing (2×/3×/4×) |
+|---|---:|---:|---:|---:|
+| Set5 | 5 | 30.98 dB | 23.77 dB | 0.138 |
+| Set14 | 14 | 27.47 dB | 22.12 dB | 0.141 |
+
+`bun run bench:photos:sets:8x` gates the 8× held-out cases against the same
+files; the 8× gap is the same predictive-prior limit seen on Kodak.
+
+Corpora are verified against tracked/fetched manifests (byte count + SHA-256)
+before measuring: Kodak against `tools/eval/manifests/kodak.json`, downloaded
+sets against their `manifest.json`. `bun run check:corpus` checks any present
+dataset; stale files fail loudly instead of looking like an engine regression.
+
 ### Model sensitivity
 
 Same engine, same corpus, different LR degradation:
@@ -145,15 +164,19 @@ Lanczos-3 init
   corpus at 2×: **+0.23 dB** at σ 8 uniform noise, **+0.16 dB** under the
   shot-noise regime, **−0.08 dB** at ε=0 (inside the 0.10 dB cost bound), and
   **−0.31 dB** when the level is over-declared. The studio arms it only from
-  EXIF ISO and never auto-arms it; large frames use the tiled noisy entry and stitch
-  bit-exactly. Results carry a **sums waived** badge.
+  EXIF ISO through calibrated `k = 0.20` (12 real camera JPEGs, ISO 200–12800;
+  `tools/eval/manifests/iso-calibration.json`) and never auto-arms it; large
+  frames use the tiled noisy entry and stitch bit-exactly. Results carry a
+  **sums waived** badge.
 - **Softness correction (opt-in, PSF path).** For a declared lens blur, the
   engine reconstructs against a Gaussian PSF instead of a box: **+0.87 dB** at
   σ=0.45 LR px / 16 passes on 24 Kodak images, with ±0.15 sigma mis-declaration
-  still +0.56/+0.58 dB and every image improving by ≥0.52 dB. It costs ~5×
-  more time, is capped at ≤512 px in the studio, and is never auto-armed. Sums
-  are explicitly waived. 16 passes match 24's oracle gain within 0.002 dB while
-  cutting cost from ~7.5×; at 4× the gain is smaller (+0.36 dB, sigma ±0.15
+  still +0.56/+0.58 dB and every image improving by ≥0.52 dB. It costs ~3.3×
+  more time at 2× (~4.2× at 4×), is capped at ≤512 px in the studio, and is
+  never auto-armed. Sums are explicitly waived. 16 passes match 24's oracle
+  gain within 0.002 dB while cutting cost from ~7.5×; the Gaussian blur now
+  runs row-major with f64x2 columns (bit-identical output), down from ~5×/6.5×.
+  At 4× the gain is smaller (+0.36 dB, sigma ±0.15
   +0.25/+0.18 dB) and still positive on both sides. At 8× it collapses
   (+0.06 dB on a 2-image probe; over-declared σ goes −0.09 dB), so the studio
   keeps PSF restricted to 2×–4×.
@@ -227,9 +250,12 @@ node tools/wasm/characterize.mjs         # 12 ABI paths, byte-identical baseline
 node tools/wasm/bench.mjs                # informational: 2×/4×/8× wall time
 node tools/eval/bench-photos.mjs         # photo gate: 2×/3×/4× luma+RGB+chroma+ΔE2000
 node tools/eval/bench-photos.mjs --scales 8  # 8× photo fidelity gate
+bun run check:corpus                     # verify downloaded corpora (bytes + SHA-256)
+bun run fetch:sets && bun run bench:photos:sets  # optional held-out Set5/Set14 gate
 node tools/eval/check-16bit.mjs          # 16-bit fine-detail gate (2×/3×/4×/8×)
 node tools/eval/check-psf.mjs            # opt-in PSF oracle + sigma sensitivity
 node tools/eval/check-noise.mjs          # opt-in noise path + ISO mapping
+bun run check:perf                       # local perf guard: PSF/default cost ratio
 cd web && bun run lint                   # ESLint + tsc --noEmit
 cd web && bun run e2e                    # build first; 30 browser tests
 ```

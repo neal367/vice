@@ -10,9 +10,10 @@ import { needsTiling } from "../engine/memory";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 // Noise tolerance is an OPT-IN path that waives the exact block-sum guarantee,
-// and its ISO -> eps constant is not calibrated against real camera files yet.
-// So the safety property is: an ISO-tagged photo must NOT arm it by itself. This
-// guards that, plus the badge that tells the user what they got.
+// and its ISO -> eps constant comes from real-file calibration (see
+// tools/eval/manifests/iso-calibration.json). The safety property stays: an
+// ISO-tagged photo must NOT arm it by itself. This guards that, plus the badge
+// that tells the user what they got.
 const FIXTURE = path.resolve(HERE, "fixtures/iso3200.jpg");
 
 test("high-ISO photo offers noise tolerance but never auto-arms it", async ({ page }) => {
