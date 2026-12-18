@@ -222,7 +222,8 @@ const PSF_ETA2 = 0.1;
  * Opt-in PSF-aware reconstruction (H11). The caller DECLARES lens softness in
  * LR pixels; it cannot be inferred from the residual. This path deliberately
  * waives exact block sums (no box projection) and costs ~3–4× the default loop
- * at 2× (~4–4.5× at 4×), so it is capped to modest inputs and never auto-armed.
+ * at 2× and ~3× at 4×; 8× reuses the 4× fit plus a 2× interpolation, so it is
+ * capped to modest inputs and never auto-armed.
  */
 export async function upscaleImagePsf(
   input: Uint8ClampedArray,
@@ -238,7 +239,7 @@ export async function upscaleImagePsf(
     throw new Error("Softness correction is limited to inputs ≤512px on the long side.");
   const peak = estimatePeakBytes(w, h, scale) * 3;
   if (peak > PEAK_CAP_BYTES)
-    throw new Error(`Softness correction needs ≈${Math.round(peak / 1048576)}MB for this image. Try 2× or a smaller image.`);
+    throw new Error(`Softness correction needs ≈${Math.round(peak / 1048576)}MB for this image. Try 2×/4× or a smaller image.`);
 
   // load() is the single cached core loader used by every worker entry.
   const c = await load();

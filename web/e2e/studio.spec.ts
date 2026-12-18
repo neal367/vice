@@ -858,3 +858,25 @@ test("opt-in softness reconstructs with sums explicitly waived", async ({ page }
   await expect(page.getByText(/\d+\/[\d,]+ off · max/)).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
 });
+
+test("softness mode is available at 8x and waives sums", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto("/");
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: "soft8.bmp",
+    mimeType: "image/bmp",
+    buffer: makeBmp({ width: 24, height: 24, value: (x, y) => (x * 7 + y * 5) & 255 }),
+  });
+  await page.getByRole("button", { name: "Advanced" }).click();
+  const softness = page.getByRole("button", { name: /Softness/ });
+  await expect(softness).toBeVisible();
+  await softness.click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "8×", exact: true }).click();
+  await page.getByRole("button", { name: "Upscale" }).click();
+  await expect(page.getByText("Ready", { exact: false })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByText(/softness σ .* sums waived/)).toBeVisible();
+  await expect(page.getByText(/\d+\/[\d,]+ off · max/)).toBeVisible({ timeout: 20_000 });
+  expect(errors).toEqual([]);
+});

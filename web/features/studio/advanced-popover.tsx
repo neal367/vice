@@ -114,7 +114,7 @@ export function AdvancedPopover({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[13px] font-medium text-ink">Lens softness</p>
-                <p className="num mt-0.5 text-[11px] text-muted">σ 0.45 LR px · ~7× time</p>
+                <p className="num mt-0.5 text-[11px] text-muted">σ 0.45 LR px · opt-in</p>
               </div>
               <Switch
                 on={model.softness > 0}
@@ -129,7 +129,7 @@ export function AdvancedPopover({
               />
             </div>
             <p className="mt-2 text-[11px] leading-4 text-faint">
-              Costs about 7× time; waives exact block sums.
+              Costs a few times the default loop; waives exact block sums.
             </p>
           </div>
         )}

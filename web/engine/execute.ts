@@ -420,7 +420,7 @@ export async function runSingle(
       worker.postMessage(
         {
           type: "runPsf", id, pixels: copy, w: input.w, h: input.h,
-          scale: scale as 2 | 3 | 4, sigma: psfSigma,
+          scale, sigma: psfSigma,
         },
         { transfer: [copy.buffer] },
       );

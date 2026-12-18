@@ -60,7 +60,7 @@ export function buildStudioModel(
     noisy: done && Boolean(job.noisyEps),
     psfSigma: done ? job.psfSigma : undefined,
     softness: options.softness,
-    canSoftness: framesN === 1 && !depth16Src && scale !== 8,
+    canSoftness: framesN === 1 && !depth16Src,
     batchMode: options.batchMode,
     inDims: `${input.w}×${input.h}`,
     outDims: done ? `${job.output.w}×${job.output.h}` : `${input.w * scale}×${input.h * scale}`,

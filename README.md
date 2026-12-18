@@ -50,18 +50,17 @@ node tools/eval/bench-photos.mjs --scales 2,4 --baselines
 | Scale | **Vice** | Lanczos-3 | Bicubic | Mitchell |
 |---|---:|---:|---:|---:|
 | 2× | **29.90 dB** | 29.60 | 29.50 | 29.44 |
-| 4× | **25.81 dB** | 25.56 | 25.55 | 25.52 |
+| 4× | **25.88 dB** | 25.56 | 25.55 | 25.52 |
 
 The same refreshed baseline includes 3× (`27.51 dB`, ringing `0.099`) and
 **8×** (`23.58 dB`, ringing `1.465 levels/px`); `bun run bench:photos:8x` gates
-it. The 8× gap remains predictive-prior-limited, but a coherence-weighted
-tangent-smoothing post-pass now adds **+0.055 dB** on Kodak and **+0.163 /
-+0.086 dB** on held-out Set5/Set14 with lower ringing. Scale-specific scalar
-strengths, extra passes, kernel footprints, inside-block frequency damping,
-nonlocal detail averaging and directional 4×→8× initialisers were neutral or
-worse.
+it. A coherence-weighted tangent-smoothing post-pass now adds **+0.068 dB at
+4×** and **+0.055 dB at 8×** on Kodak, with held-out Set5/Set14 gains at both
+scales and lower ringing. Scale-specific scalar strengths, extra passes,
+kernel footprints, inside-block frequency damping, nonlocal detail averaging
+and directional 4×→8× initialisers were neutral or worse.
 
-The gain over the best fixed kernel is **+0.30 dB at 2× and +0.25 dB at 4×**.
+The gain over the best fixed kernel is **+0.30 dB at 2× and +0.32 dB at 4×**.
 That is the honest state of the current detail prior: the IBP loop adds ~0.2 dB
 over its initializer, and the null-space detail calibration adds the rest.
 The figures above are from the documented r0k.us Kodak files; the previous
@@ -76,8 +75,8 @@ fetch first with `bun run fetch:sets`):
 
 | Corpus | Images | Mean PSNR (2×/3×/4×) | 8× PSNR | Ringing (2×/3×/4×) |
 |---|---:|---:|---:|---:|
-| Set5 | 5 | 30.98 dB | 23.94 dB | 0.138 |
-| Set14 | 14 | 27.47 dB | 22.21 dB | 0.141 |
+| Set5 | 5 | 31.05 dB | 23.94 dB | 0.133 |
+| Set14 | 14 | 27.51 dB | 22.21 dB | 0.137 |
 
 `bun run bench:photos:sets:8x` gates the 8× held-out cases against the same
 files; the 8× gain over the old prior holds on both held-out sets.
@@ -151,12 +150,13 @@ Lanczos-3 init
 
 - **Scales 2×/3×** run single-stage. **4× stages 2→4**; **8× chains 2→4→8**,
   each stage projecting against the original observation.
-- **8× tangent smoothing (8-bit path).** After the exact quantizer, a two-pass
-  coherence-weighted average along the LR structure-tensor tangent re-pins each
-  8×8 block through the same quantizer. It adds **+0.055 dB** on 24 Kodak
-  images, **+0.163 dB** on Set5 and **+0.086 dB** on Set14, with edge PSNR and
-  SSIM up, ringing down, no image regressing more than 0.011 dB, and exact
-  block sums preserved.
+- **4×/8× tangent smoothing (8- and 16-bit paths).** After the exact quantizer,
+  a two-pass coherence-weighted average along the LR structure-tensor tangent
+  re-pins each block through the same quantizer. At 4× it adds **+0.068 dB** on
+  24 Kodak images, **+0.197 dB** on Set5 and **+0.107 dB** on Set14; at 8×,
+  **+0.055 / +0.163 / +0.086 dB**. Edge PSNR and SSIM rise, ringing falls,
+  exact block sums stay exact at both sample depths, and the worst gated image
+  is −0.010 dB.
 - **16-bit I/O (ABI v6).** `vice_upscale_u16` takes and returns unsigned 16-bit
   samples and enforces exact block sums at 16-bit granularity. The engine works
   in 0–255 level units (`sample / 257`, exact since 65535 = 255 × 257), so no
@@ -165,6 +165,8 @@ Lanczos-3 init
   (`node tools/eval/check-16bit.mjs`, scales 2/3/4/8; every scale beats the
   8-bit path, +8.15 dB at 2×). Neighbourhoods containing sub-level samples keep
   detail gain ≥1 instead of shrinking fine detail toward the block mean. The
+  4×/8× tangent post-pass runs in 16-bit sample units and keeps exact 16-bit
+  block sums (16-bit 4× gate gain now +2.85 dB over the 8-bit path). The
   studio decodes 16-bit PNGs at full depth, badges the result **16-bit**, and
   downloads it as a 16-bit PNG. WebP/JPEG stay 8-bit; neither format has a
   16-bit form.
@@ -185,15 +187,17 @@ Lanczos-3 init
   PSF path uses a smaller edge-overshoot penalty than the box path (`eta2` 0.10
   vs 0.50): its forward model already constrains edges, so 0.50 biased the
   deconvolution; 0.10 keeps nearly all of `eta2=0`'s gain without the 2×
-  ringing increase. It costs ~3–4× more time at 2× (~4–4.5× at 4×), is capped
-  at ≤512 px in the studio, and is never auto-armed. Sums are explicitly
-  waived. 16 passes gives +1.141 dB vs +1.180 dB at 24 passes (+0.039 dB for
-  ~1.4× cost), so 16 stays the default; the Gaussian blur now runs row-major
-  with f64x2 columns (bit-identical output), down from ~5×/6.5×.
-  At 4× the gain is smaller (+0.51 dB, sigma ±0.15 +0.31/+0.33 dB) and still
-  positive on both sides. At 8× it is small and brittle (+0.15 dB on a
-  2-image probe; over-declared σ goes −0.04 dB), so the studio keeps PSF
-  restricted to 2×–4×.
+  ringing increase. It costs ~3–4× more time at 2× (~3× at 4×), is capped at
+  ≤512 px in the studio, and is never auto-armed. Sums are explicitly waived.
+  16 passes gives +1.141 dB vs +1.180 dB at 24 passes (+0.039 dB for ~1.4×
+  cost), so 16 stays the default; the Gaussian blur now runs row-major with
+  f64x2 columns (bit-identical output), down from ~5×/6.5×.
+  At 4× the gain is smaller (+0.49 dB, sigma ±0.15 +0.29/+0.31 dB) and still
+  positive on both sides. At 8× the fit runs through the 2→4 stages and one
+  bicubic 2× interpolation: **+0.31 dB** oracle gain on 24 Kodak images,
+  sigma ±0.15 **+0.19/+0.15 dB**, worst image +0.15 dB, and cheaper than the
+  8× exact path. The studio offers PSF at 2×–8× within the existing input and
+  memory caps.
 - **Burst fusion.** Multi-frame sub-pixel registration with confidence gating,
   up to 8 low-light/burst captures.
 - **JPEG/block awareness (H10)** is implemented and gated but retired from the
@@ -271,7 +275,7 @@ node tools/eval/check-psf.mjs            # opt-in PSF oracle + sigma sensitivity
 node tools/eval/check-noise.mjs          # opt-in noise path + ISO mapping
 bun run check:perf                       # local perf guard: PSF/default cost ratio
 cd web && bun run lint                   # ESLint + tsc --noEmit
-cd web && bun run e2e                    # build first; 30 browser tests
+cd web && bun run e2e                    # build first; 31 browser tests
 ```
 
 ## Layout

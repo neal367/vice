@@ -7,7 +7,8 @@ namespace vice {
 // Forward model: y = D·B_sigma·x (Gaussian lens blur in linear light at HR,
 // then box decimation). No exact box projection: Dx = y is the wrong
 // constraint once B != I. `sigma_lr` is declared in LR pixels; the engine
-// blurs at sigma_lr*scale in the HR grid.
+// blurs at sigma_lr*scale in the HR grid. Scale 8 fits through the 2->4
+// stages and one bicubic 2x interpolation rather than a direct 16-pass 8x fit.
 //
 // R_edge overshoot penalty (eta2) default. The PSF forward model already
 // constrains edge overshoot, so the box path's 0.50 penalty biases the

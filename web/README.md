@@ -87,8 +87,11 @@ download button.
 
 The studio also exposes an opt-in softness control for camera-blurred inputs:
 the user declares σ in LR pixels and the engine reconstructs against a blurred
-forward model. It costs ~5× more time, is capped to ≤512px inputs, and is
-badged "sums waived" — it deliberately does not honour the exact block-sum
-guarantee. It is never auto-armed and cannot be combined with the noise path.
-Measured on 24 Kodak images at 2×/σ=0.45 (16 passes): +0.87 dB over the
-exact-sum path, and sigma mis-declaration by ±0.15 still gains +0.56/+0.58 dB.
+forward model. It costs a few times the default loop (2× ~3–4×, 4× ~3×; 8×
+fits through 2→4 and a bicubic 2× interpolation), is capped by the existing
+input and memory limits, and is badged "sums waived" — it deliberately does
+not honour the exact block-sum guarantee. It is never auto-armed and cannot be
+combined with the noise path. Measured on 24 Kodak images at σ=0.45:
+**+1.14 dB at 2×**, **+0.49 dB at 4×**, **+0.31 dB at 8×** over the exact-sum
+path; 2× sigma mis-declaration by ±0.15 still gains +0.63/+0.88 dB, and 8×
+still gains +0.19/+0.15 dB.

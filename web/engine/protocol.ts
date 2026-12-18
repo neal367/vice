@@ -170,7 +170,7 @@ export type RunPsfMsg = {
   pixels: Uint8ClampedArray<ArrayBuffer>;
   w: number;
   h: number;
-  scale: 2 | 3 | 4;
+  scale: Scale;
   sigma: number;
 };
 

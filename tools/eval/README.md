@@ -151,14 +151,14 @@ numbers (24 images, 48 cases):
 | scale | engine | lanczos3 | bicubic | mitchell |
 |---|---|---|---|---|
 | 2× | 29.90 | 29.60 (−0.30) | 29.50 (−0.40) | 29.44 (−0.46) |
-| 4× | 25.81 | 25.56 (−0.25) | 25.55 (−0.26) | 25.52 (−0.29) |
+| 4× | 25.88 | 25.56 (−0.32) | 25.55 (−0.33) | 25.52 (−0.36) |
 
-So the engine buys **+0.30 dB at 2× and +0.25 dB at 4×** over the best fixed
+So the engine buys **+0.30 dB at 2× and +0.32 dB at 4×** over the best fixed
 kernel here (the guarded loop contributes ~0.18/0.20 dB; the variance-calibrated
-detail prior adds the rest). The margin is real but small, and it is not where
-the product's value lives — the guarantees are. Treat these baselines as the
-control group for future hypotheses: anything that cannot beat bicubic +
-exact sums by a clear margin is not buying quality.
+detail prior and tangent post-pass add the rest). The margin is real but
+small, and it is not where the product's value lives — the guarantees are.
+Treat these baselines as the control group for future hypotheses: anything
+that cannot beat bicubic + exact sums by a clear margin is not buying quality.
 
 **Method.** LR = s×s box mean of the truth — the operator the engine assumes.
 PSNR is measured on luma Y against the truth (fidelity, not consistency).
@@ -266,10 +266,10 @@ $d = "tools/eval/data/photos"; New-Item -ItemType Directory $d -Force | Out-Null
 1..24 | % { Invoke-WebRequest ("https://r0k.us/graphics/kodak/kodak/kodim{0:d2}.png" -f $_) -OutFile (Join-Path $d ("kodim{0:d2}.png" -f $_)) }
 ```
 
-Reference numbers on the shipped build: mean PSNR **27.740 dB**, edge
-**21.120 dB**, ringing **0.139 levels/px**, SSIM **0.8176**, RGB **27.690 dB**,
-chroma **46.653 dB**, ΔE2000 **2.558** over 72 cases (24 images × 2×/3×/4×).
-The 2×/4× subset (48 cases) is **27.857 dB**, ringing **0.159**; 3× is
+Reference numbers on the shipped build: mean PSNR **27.763 dB**, edge
+**21.146 dB**, ringing **0.137 levels/px**, SSIM **0.8184**, RGB **27.714 dB**,
+chroma **46.763 dB**, ΔE2000 **2.546** over 72 cases (24 images × 2×/3×/4×).
+The 2×/4× subset (48 cases) is **27.891 dB**, ringing **0.156**; 3× is
 **27.508 dB**, ringing **0.099**; and 8× is **23.583 dB**, ringing **1.465**,
 SSIM **0.5609**, gated by `bun run bench:photos:8x`.
 
@@ -283,17 +283,25 @@ A per-block scalar gain oracle has headroom (+0.64 dB on 4 images) but neither
 local LR features nor output-derived ratio/kurtosis/gradient features predict
 which blocks need shrink vs expansion (held-out linear fits: ≤0 dB).
 
-A local **8× tangent-smoothing** post-pass is shipped for the 8-bit path: after
-the exact quantizer, it averages each HR sample toward its two bilinear
-neighbours along the LR structure-tensor tangent (`3/8` LR-pixel offset,
-coherence weight `coh^1.5`, two passes) and re-pins every 8×8 block through the
-same exact quantizer. It adds **+0.055 dB** on 24 Kodak images (**+0.163 dB**
-Set5, **+0.086 dB** Set14), with edge PSNR **+0.050 dB**, ringing **−0.030**
-levels/px, SSIM **+0.0035**, worst image **−0.011 dB**, and exact block sums
-still 0. The 16-bit 8× path is unchanged. The null-space detail calibration
-plus tight local-range guard account for the remaining gain over the loop and
-lower ringing; blur sensitivity is neutral (+0.01 dB mean, worst case within
-0.02 dB).
+A local **4×/8× tangent-smoothing** post-pass is shipped for both the 8-bit
+and 16-bit paths: after the exact quantizer, it averages each HR sample toward
+its two bilinear neighbours along the LR structure-tensor tangent (`3/8`
+LR-pixel offset, coherence weight `coh^1.5`, two passes) and re-pins every
+block through the same exact quantizer. It adds **+0.068 dB at 4×** and
+**+0.055 dB at 8×** on 24 Kodak images (**+0.197 / +0.163 dB** Set5, **+0.107 /
++0.086 dB** Set14). At 4×/8× Kodak: edge PSNR **+0.077 / +0.050 dB**, ringing
+**−0.006 / −0.030** levels/px, SSIM **+0.0023 / +0.0035**, exact block sums
+still 0, worst gated image **−0.010 / −0.011 dB**. The 16-bit path applies the
+same pass in 16-bit sample units and keeps exact 16-bit block sums. Tangent
+smoothing
+at 2× was mixed and 3× had worst-image regressions beyond 0.02 dB, so neither
+ships. The null-space detail calibration plus tight local-range guard account
+for the remaining gain over the loop and lower ringing; blur sensitivity is
+neutral (+0.01 dB mean, worst case within 0.02 dB). Report-only validation on
+BSD100/Urban100 gives mean tangent gains of **+0.063 / +0.139 dB at 4×** and
+**+0.055 / +0.089 dB at 8×**; a few dense-pattern images regress (worst −0.056
+dB at 4× and −0.216 dB on one Urban100 8× image), so those corpora stay
+report-only.
 
 **Corpus verification.** Every bench run verifies the selected files against
 its manifest (byte count + SHA-256) before measuring. The tracked Kodak manifest
@@ -307,8 +315,8 @@ verification reports a mismatch.
 Set14 from the documented mirror and writes per-set manifests; gitignored
 files stay out of the repository. `bun run bench:photos:sets` gates the same
 2×/3×/4× box protocol against tracked `photo-baselines.set5.json` and
-`photo-baselines.set14.json`. Current mean PSNR: **Set5 30.98 dB**,
-**Set14 27.47 dB** (ringing 0.138 / 0.141). `bun run bench:photos:sets:8x`
+`photo-baselines.set14.json`. Current mean PSNR: **Set5 31.05 dB**,
+**Set14 27.51 dB** (ringing 0.133 / 0.137). `bun run bench:photos:sets:8x`
 gates the 8× cases in the same baseline files: **Set5 23.94 dB**, **Set14
 22.21 dB** (ringing 2.395 / 1.985). This is the held-out check against
 overfitting to the 24 Kodak images; expand a prior's tuning only after it
@@ -317,10 +325,11 @@ generalizes here.
 The larger sets are available report-only via
 `node tools/eval/fetch-sets.mjs --sets bsd100,urban100` (100 HR images each;
 each manifest records the source URL, dimensions and SHA-256). Current
-report-only numbers over 2×/3×/4×/8× (400 cases each): **BSD100 25.893 dB**
-(ringing 0.431, SSIM 0.7252), **Urban100 22.789 dB** (ringing 1.148, SSIM
-0.7007). They stay report-only until a subset is deliberately promoted;
-`bun run check:corpus` verifies all downloaded sets.
+report-only means at 4×/8×: **BSD100 25.210 / 22.795 dB** (ringing 0.216 /
+1.378, SSIM 0.7171 / 0.5108), **Urban100 22.072 / 19.301 dB** (ringing 0.696 /
+3.453, SSIM 0.7029 / 0.4349). 2×/3× are unaffected by the tangent post-pass.
+They stay report-only until a subset is deliberately promoted; `bun run
+check:corpus` verifies all downloaded sets.
 
 ## 16-bit gate
 
@@ -335,7 +344,7 @@ path at 2×, and >+0.5 dB over the 8-bit path at 3×/4×/8×. It runs scales 2, 
 4 and 8 (the whole product surface).
 Current numbers at 2×: **63.34 dB** vs **55.19 dB** (+8.15); every scale keeps
 exact sums and a residual near 1e-14 and beats the 8-bit path
-(3× +3.88, 4× +2.58, 8× +0.92 dB). The 16-bit path keeps gain ≥1 for
+(3× +3.88, 4× +2.85, 8× +0.92 dB). The 16-bit path keeps gain ≥1 for
 neighbourhoods with sub-level samples so fine detail is preserved instead of
 shrunk toward the block mean; pure 8-bit content lifted to 16-bit (integer
 level samples) follows the original law. It also checks the ABI version, so it
@@ -430,15 +439,18 @@ levels/px (exact path 28.004 dB / 0.011). The held-out Set5/Set14 sweeps over
 +0.32 dB, no regressions), while eta2=0's 2× ringing is 2–4× higher (e.g.
 Set5 0.111 vs 0.030).
 
-At 4× (`SCALE=4 NIMG=6`): +0.506 dB oracle gain, sigma ±0.15 +0.305/+0.327 dB,
-worst +0.351 dB, ~4.1–4.2× cost — positive on both sides; the script applies
-the stricter half-oracle gate at 2× and a positive/no-regression bar at other
-scales. At 8× (2-image probe, `SCALE=8`): +0.152 dB oracle, sigma ±0.15
-+0.120/−0.043 dB — fails the scale gate; PSF is not recommended at 8× and the
-studio excludes it. σ cannot be inferred from the engine residual, so the UI
-must ask the user to declare it. The adjoint blur runs at LR pixel spacing
-(σ_lr), not HR spacing; applying σ_hr on the LR grid over-smoothed by the
-scale factor and made over-declared sigma lose quality.
+At 4× (`SCALE=4 NIMG=6`): +0.494 dB oracle gain, sigma ±0.15 +0.292/+0.314 dB,
+worst +0.336 dB, ~2.8× cost (the exact baseline now includes the 4× tangent
+post-pass) — positive on both sides; the script applies the stricter
+half-oracle gate at 2× and a positive/no-regression bar at other scales. At 8×
+(`SCALE=8 NIMG=24`): the fit runs through the 2→4 stages and one bicubic 2×
+interpolation; **+0.314 dB** oracle, sigma ±0.15 **+0.190/+0.149 dB**, worst
+image **+0.145 dB**, at ~0.61× the exact 8× cost (fewer stages). It passes the
+scale gate and the studio offers PSF at 2×–8× within the existing caps. σ
+cannot be inferred from the engine residual, so the UI must ask the user to
+declare it. The adjoint blur runs at LR pixel spacing (σ_lr), not HR spacing;
+applying σ_hr on the LR grid over-smoothed by the scale factor and made
+over-declared sigma lose quality.
 
 ### Local performance guard (no CI)
 
@@ -449,9 +461,10 @@ bun run check:perf
 Measures the 16-pass PSF lane relative to the default exact-sum path on the
 same Kodak inputs and scale; the relative ratio cancels absolute machine speed
 and catches regressions such as losing the row-major f64x2 blur rewrite. The
-shipped ratios measure ~3.3–3.9× at 2× and ~4.1–4.5× at 4× across local runs
-(the pre-rewrite build was ~5×/~6.5×); the local guard fails if the median ratio
-exceeds **4.5×** at 2× or **5.5×** at 4×. Override with
+shipped ratios measure ~3.3–4.0× at 2× and ~2.5–3.0× at 4× across local runs
+(the 4× original path now includes tangent smoothing; the pre-rewrite PSF build
+was ~5×/~6.5×); the local guard fails if the median ratio exceeds **4.5×** at
+2× or **5.5×** at 4×. Override with
 `NIMG=6 NIMG4=3 REPS=3` or `PSF_2X_MAX_RATIO` / `PSF_4X_MAX_RATIO`. This is an
 optional local check only;
 it is not a CI job.

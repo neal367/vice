@@ -104,7 +104,7 @@ const lowHigh = Math.min(lowGain, highGain);
 // Primary 2x acceptance contract. Other scales validated with a slightly lower
 // bar: PSF must still help and mis-declared sigma must not regress; sensitivity
 // % is reported rather than requiring half-oracle at every scale (4x on 6
-// Kodak images measures +0.506 dB oracle, +0.305/+0.327 at sigma +/-0.15).
+// Kodak images measures +0.494 dB oracle, +0.292/+0.314 at sigma +/-0.15).
 if (SCALE === 2) {
   if (!(gain >= 0.25)) { console.error("FAIL declared-sigma gain < 0.25 dB"); failed = true; }
   if (lowHigh < 0.5 * gain) {

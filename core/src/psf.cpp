@@ -208,7 +208,12 @@ int upscale_psf(const unsigned char* in, int w, int h, int ch, int scale,
   double worst = 0.0;
   for (int c = 0; c < ch; c++) {
     for (int i = 0; i < w * h; i++) lr[static_cast<size_t>(i)] = in[static_cast<size_t>(i) * ch + c];
-    if (scale == 4 || scale == 8) {
+    // 8x deconvolves through the 2->4 stages, then applies one bicubic 2x
+    // interpolation. Running 16 PSF passes at 8x directly over-smoothed the
+    // over-declared-sigma side; the 4x fit + 2x interpolation keeps both
+    // sigma sides positive and is much cheaper.
+    const int fit_scale = scale == 8 ? 4 : scale;
+    if (fit_scale == 4) {
       std::vector<double> prior;
       int stage_scale = 2;
       while (true) {
@@ -221,14 +226,15 @@ int upscale_psf(const unsigned char* in, int w, int h, int ch, int scale,
         const double r = reconstruct_psf_channel(lr, w, h, stage_scale, iters, sigma_lr,
                                                  sigma_lr * stage_scale, eta2, x, init);
         worst = std::max(worst, r);
-        if (stage_scale == scale) break;
+        if (stage_scale == fit_scale) break;
         prior = x;
         stage_scale *= 2;
       }
     } else {
-      worst = reconstruct_psf_channel(lr, w, h, scale, iters, sigma_lr, sigma_lr * scale, eta2,
-                                      x, nullptr);
+      worst = reconstruct_psf_channel(lr, w, h, fit_scale, iters, sigma_lr,
+                                      sigma_lr * fit_scale, eta2, x, nullptr);
     }
+    if (scale == 8) x = upsample(x, w * 4, h * 4, 2, Kernel::Bicubic);
     for (int by = 0; by < h; by++)
       for (int bx = 0; bx < w; bx++)
         for (int dy = 0; dy < scale; dy++)

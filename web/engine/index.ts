@@ -59,20 +59,22 @@ export interface UpscalePlan {
  *
  * The support rules live here, once:
  *  - noise tolerance: 8-bit, whole-image or tiled, never burst/16-bit;
- *  - PSF: 8-bit whole-image only, at 2/3/4x, mutually exclusive with noise;
+ *  - PSF: 8-bit whole-image only, at 2/3/4/8x, mutually exclusive with noise;
  *  - 16-bit and 8-bit tiling are decided by the byte model, not a side cap.
  */
 export function planUpscale(req: UpscaleRequest): UpscalePlan {
   const io = req.depth16 ? ioForChannels(req.depth16.ch) : undefined;
   const noisyEps = !req.depth16 && !req.frames && (req.noisyEps ?? 0) > 0 ? req.noisyEps! : 0;
   const psfSigma =
-    !req.depth16 && !req.frames && !noisyEps && req.scale !== 8 && (req.psfSigma ?? 0) > 0
-      ? req.psfSigma!
-      : 0;
+    !req.depth16 && !req.frames && !noisyEps && (req.psfSigma ?? 0) > 0 ? req.psfSigma! : 0;
 
   const { input, scale, frames } = req;
   let route: UpscalePlan["route"] = "whole";
-  if (req.depth16 && scale !== 8 && needsTiling(input.w, input.h, scale, io)) {
+  if (psfSigma > 0) {
+    // PSF is whole-image only (no tiled PSF entry): never let the tiling
+    // heuristic silently choose the exact-sum lane and drop the declared σ.
+    route = "whole";
+  } else if (req.depth16 && scale !== 8 && needsTiling(input.w, input.h, scale, io)) {
     route = "tiled16";
   } else if (!frames && !req.depth16 && !(scale === 8 && noisyEps) && needsTiling(input.w, input.h, scale)) {
     route = "tiled8";

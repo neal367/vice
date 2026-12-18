@@ -246,10 +246,10 @@ int main() {
     CHECK(vice_upscale_progressive(in.data(), 8, 8, 3, 5, out.data()) == -1);
   }
 
-  // Progressive 8x on varying content: the tangent post-pass still leaves every
-  // 8x8 block exact, deterministic, and with a low forward residual.
-  {
-    const int w = 12, h = 10, s = 8, ch = 3, ow = w * s, oh = h * s;
+  // Progressive 4x/8x on varying content: the tangent post-pass still leaves
+  // every block exact, deterministic, and with a low forward residual.
+  for (const int s : {4, 8}) {
+    const int w = 12, h = 10, ch = 3, ow = w * s, oh = h * s;
     std::vector<unsigned char> in((size_t)w * h * ch);
     for (int y = 0; y < h; y++)
       for (int x = 0; x < w; x++)
